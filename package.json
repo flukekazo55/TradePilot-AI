@@ -12,6 +12,7 @@
     "test": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/api test",
     "test:integration": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/api test:integration",
     "test:e2e": "playwright test",
+    "db:init": "node deploy/init-env.mjs",
     "db:up": "docker compose --env-file .env -f deploy/docker-compose.yml up -d --wait",
     "db:migrate": "corepack pnpm --filter @tradepilot/api db:migrate",
     "db:seed": "corepack pnpm --filter @tradepilot/api db:seed"

@@ -3,7 +3,7 @@ import { config } from '../config';
 import { migrate, seed } from './migrate';
 
 async function main(): Promise<void> {
-  if (!config.databaseUrl) throw new Error('DATABASE_URL is required; copy .env.example to .env');
+  if (!config.databaseUrl) throw new Error('DATABASE_URL is required. Run corepack pnpm db:init for local setup.');
   const pool = new Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 3000 });
   try {
     const command = process.argv[2];

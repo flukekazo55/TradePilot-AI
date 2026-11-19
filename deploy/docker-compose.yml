@@ -3,7 +3,7 @@ services:
   database:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:?Copy .env.example to .env first}
+      POSTGRES_USER: ${POSTGRES_USER:?Run corepack pnpm db:init first}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local database password}
       POSTGRES_DB: ${POSTGRES_DB:-tradepilot}
     ports:

@@ -15,14 +15,15 @@ Angular **18.2**, NestJS **10**, TypeScript **5.5**, PostgreSQL **16** are inten
 Run from the repository root:
 
 ```sh
-cp .env.example .env
-# Edit the local password in .env and match it in both database URLs if changed.
+corepack pnpm db:init
 corepack pnpm install --frozen-lockfile
 corepack pnpm db:up
 corepack pnpm db:migrate
 corepack pnpm db:seed
 corepack pnpm dev
 ```
+
+`db:init` generates a unique PostgreSQL password and writes the matching connection URLs to the ignored `.env` file with owner-only permissions. It leaves an existing `.env` untouched.
 
 Open [หน้าแรก / Home](http://127.0.0.1:4200/home), the default route. It introduces **Tech** (AAPL, MSFT, NVDA, AMD) and **Automotive** (TSLA, F, GM, TM) companies with Thai business descriptions, study prompts and official company links. **ติดตามหุ้นนี้** adds the company to Watchlist and loads its fixture chart automatically; a failed sync can be retried without removing the company or overwriting notes. These are editorial starting points based on interests, not buy signals, rankings or live market analysis. TM is identified as Toyota's US ADR. Company details and listing sources were checked on 2026-11-19; see [discovery catalog](docs/discovery.md).
 
@@ -43,6 +44,8 @@ docker compose --env-file .env -f deploy/docker-compose.yml stop
 This is a single-user local application: API and web bind to loopback, CORS is not enabled, and the API rejects non-local hosts and browser origins. Do not expose these development servers through a public tunnel. Market-data credentials belong only in API environment variables when a separately reviewed live adapter is added.
 
 ## Checks
+
+Scan staged changes for secrets before committing with `gitleaks git --staged --redact=100 .`. The repository configuration extends the default rules to catch PostgreSQL passwords and connection URLs. Use `gitleaks git --log-opts='--all' --redact=100 .` for a history scan. Historical findings require credential rotation, even after the values are removed from current files.
 
 ```sh
 corepack pnpm lint

@@ -1,0 +1,16 @@
+title = "TradePilot secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "tradepilot-postgres-url-password"
+description = "PostgreSQL connection URL with an embedded password"
+regex = '''(?i)postgres(?:ql)?://[^\s:/@]+:([^\s/@"']+)@'''
+secretGroup = 1
+
+[[rules]]
+id = "tradepilot-postgres-password"
+description = "Literal PostgreSQL password in an environment assignment"
+regex = '''(?im)^[ \t]*POSTGRES_PASSWORD[ \t]*[:=][ \t]*["']?([^\s$#"']+)'''
+secretGroup = 1
