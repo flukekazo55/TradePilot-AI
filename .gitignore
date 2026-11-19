@@ -1,0 +1,10 @@
+node_modules/
+.pnpm-store/
+dist/
+.angular/
+.env
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.DS_Store

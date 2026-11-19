@@ -1,0 +1,261 @@
+import 'reflect-metadata';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { NestFactory } from '@nestjs/core';
+import { Pool } from 'pg';
+import request from 'supertest';
+import type { BarsResponse, FeaturedSymbol } from '@tradepilot/shared-types';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/bootstrap';
+import { Clock } from '../src/common/clock';
+import { config } from '../src/config';
+import { FixtureMarketDataProvider, ProviderFailure } from '../src/modules/market-data/market-data.provider';
+import { MarketDataRepository } from '../src/modules/market-data/market-data.repository';
+import { Database } from '../src/persistence/database';
+import { migrate, seed } from '../src/persistence/migrate';
+
+test('PostgreSQL migrations and real HTTP API', async t => {
+  const testUrl = process.env.TEST_DATABASE_URL;
+  assert.ok(testUrl, 'Set TEST_DATABASE_URL to a separate database ending in _test; see README');
+  const parsed = new URL(testUrl);
+  assert.ok(parsed.pathname.endsWith('_test'), 'Refusing to modify a database without the _test suffix');
+  assert.notEqual(parsed.pathname, config.databaseUrl ? new URL(config.databaseUrl).pathname : '', 'Test and app databases must differ');
+  const admin = new Pool({ connectionString: testUrl, connectionTimeoutMillis: 3000 });
+  const schema = `integration_${process.pid}_${Date.now()}`;
+  await admin.query(`CREATE SCHEMA ${schema}`);
+  parsed.searchParams.set('options', `-c search_path=${schema}`);
+  config.databaseUrl = parsed.toString();
+  const app = await NestFactory.create(AppModule, { logger: false });
+  const db = app.get(Database).pool;
+  const clock = app.get(Clock);
+  clock.now = () => new Date('2026-11-19T22:00:00Z');
+  const provider = app.get(FixtureMarketDataProvider);
+  const originalFetch = provider.fetch.bind(provider);
+  const range = { from: '2026-11-02', to: '2026-11-19' };
+  configureApp(app);
+  const http = request(app.getHttpServer());
+  try {
+    await t.test('readiness fails before migrations; migration and seed can run twice', async () => {
+      await app.init();
+      await http.get('/api/health').set('Host', '127.0.0.1').expect(503);
+      await migrate(db);
+      await migrate(db);
+      await seed(db);
+      await seed(db);
+      assert.equal((await db.query('SELECT * FROM schema_migrations')).rowCount, 3);
+      assert.equal((await db.query('SELECT * FROM symbols')).rowCount, 15);
+      await http.get('/api/health').expect(200, { status: 'ok', database: 'ready' });
+    });
+
+    await t.test('symbol search, body/ticker/date validation, local origin protection and OpenAPI', async () => {
+      const symbols = await http.get('/api/symbols?query=AAP').expect(200);
+      assert.equal(symbols.body[0].symbol, 'AAPL');
+      await http.put('/api/watchlist/UNKNOWN').send({}).expect(404).expect(res => assert.equal(res.body.code, 'SYMBOL_NOT_FOUND'));
+      await http.put('/api/watchlist/aapl').send({}).expect(400);
+      await http.put('/api/watchlist/AAPL').send({ notes: 7 }).expect(400);
+      await http.put('/api/watchlist/AAPL').send({ notes: null }).expect(400);
+      await http.put('/api/watchlist/AAPL').send({ unexpected: true }).expect(400);
+      await http.put('/api/watchlist/AAPL').send([]).expect(400);
+      await http.post('/api/market-data/AAPL/sync').send([]).expect(400);
+      await http.post('/api/market-data/AAPL/sync').send({ from: '2026-02-30', to: '2026-03-02' }).expect(400);
+      await http.post('/api/market-data/AAPL/sync').send({ from: range.from }).expect(400);
+      await http.post('/api/market-data/AAPL/sync').send({ from: '2026-11-20', to: '2026-11-20' }).expect(400);
+      await http.put('/api/watchlist/AAPL').set('Origin', 'https://attacker.example').send({}).expect(403);
+      await http.get('/api/health').set('Host', 'attacker.example').expect(403);
+      const openapi = await http.get('/api/docs-json').expect(200);
+      assert.ok(openapi.body.paths['/api/market-data/{symbol}/sync']);
+      assert.equal(openapi.body.components.schemas.DailyBar.properties.open.type, 'string');
+      assert.equal(openapi.body.paths['/api/symbols/featured'].get.responses['200'].content['application/json'].schema.items.$ref, '#/components/schemas/FeaturedSymbol');
+    });
+
+    await t.test('featured companies are supported, active, sourced and grouped by interest', async () => {
+      const response = await http.get('/api/symbols/featured').expect(200);
+      const featured = response.body as FeaturedSymbol[];
+      assert.deepEqual(featured.filter(item => item.category === 'TECH').map(item => item.symbol), ['AAPL', 'MSFT', 'NVDA', 'AMD']);
+      assert.deepEqual(featured.filter(item => item.category === 'AUTOMOTIVE').map(item => item.symbol), ['TSLA', 'F', 'GM', 'TM']);
+      for (const item of featured) {
+        assert.equal(item.active, true);
+        assert.equal(item.currency, 'USD');
+        assert.equal(new URL(item.sourceUrl).protocol, 'https:');
+        assert.match(item.verifiedOn, /^\d{4}-\d{2}-\d{2}$/);
+        assert.ok(item.familiarFor.length > 20 && item.studyFocus.length > 20);
+        assert.equal('id' in item, false);
+        const supported = await http.get('/api/symbols').query({ query: item.symbol }).expect(200);
+        assert.ok(supported.body.some((symbol: { symbol: string }) => symbol.symbol === item.symbol));
+      }
+      assert.equal(featured.find(item => item.symbol === 'GM')?.exchange, 'NASDAQ');
+      assert.equal(featured.find(item => item.symbol === 'F')?.exchange, 'NYSE');
+      assert.match(featured.find(item => item.symbol === 'TM')!.familiarFor, /ADR/);
+      await db.query("UPDATE symbols SET active = FALSE WHERE ticker = 'AMD'");
+      try {
+        const active = await http.get('/api/symbols/featured').expect(200);
+        assert.equal(active.body.length, 7);
+        assert.equal(active.body.some((item: FeaturedSymbol) => item.symbol === 'AMD'), false);
+      } finally { await db.query("UPDATE symbols SET active = TRUE WHERE ticker = 'AMD'"); }
+    });
+
+    await t.test('new automotive symbols can be followed and synced without changing saved notes', async () => {
+      for (const symbol of ['F', 'GM', 'TM']) {
+        try {
+          await http.put(`/api/watchlist/${symbol}`).send({ notes: 'My company research' }).expect(200);
+          await http.put(`/api/watchlist/${symbol}`).send({}).expect(200);
+          const synced = await http.post(`/api/market-data/${symbol}/sync`).send(range).expect(200);
+          assert.equal(synced.body.series.fixture, true);
+          assert.ok(synced.body.run.barCount > 0);
+          const list = await http.get('/api/watchlist').expect(200);
+          assert.equal(list.body.find((item: { symbol: { symbol: string } }) => item.symbol.symbol === symbol).notes, 'My company research');
+        } finally { await http.delete(`/api/watchlist/${symbol}`).expect(204); }
+      }
+    });
+
+    await t.test('watchlist idempotency preserves notes on omitted field', async () => {
+      await http.put('/api/watchlist/AAPL').send({ notes: 'Research earnings' }).expect(200);
+      await http.put('/api/watchlist/AAPL').send({}).expect(200);
+      const list = await http.get('/api/watchlist').expect(200);
+      assert.equal(list.body.length, 1);
+      assert.equal(list.body[0].notes, 'Research earnings');
+      assert.equal(list.body[0].freshness.status, 'EMPTY');
+    });
+
+    await t.test('sync/upsert returns decimal strings, a single series and stable unique counts', async () => {
+      const synced = await http.post('/api/market-data/AAPL/sync').send(range).expect(200);
+      assert.ok(synced.body.run.barCount > 0);
+      assert.equal(synced.body.run.status, 'SUCCEEDED');
+      const count = (await db.query('SELECT * FROM ohlcv_bars')).rowCount;
+      await http.post('/api/market-data/AAPL/sync').send(range).expect(200);
+      assert.equal((await db.query('SELECT * FROM ohlcv_bars')).rowCount, count);
+      const result = await http.get('/api/market-data/AAPL/bars').query(range).expect(200);
+      const bars = result.body as BarsResponse;
+      assert.equal(bars.freshness.status, 'FRESH');
+      assert.deepEqual(bars.gaps, []);
+      assert.equal(bars.series.fixture, true);
+      assert.equal(typeof bars.bars[0].open, 'string');
+      assert.equal(typeof bars.bars[0].volume, 'string');
+      assert.equal(bars.bars[0].barTime, '2026-11-02T21:00:00.000Z');
+      assert.deepEqual(bars.bars.map(bar => bar.sessionDate), bars.bars.map(bar => bar.sessionDate).sort());
+    });
+
+    await t.test('database concurrency lock returns 409 across another connection', async () => {
+      const symbol = await db.query<{ id: number }>("SELECT id FROM symbols WHERE ticker = 'AAPL'");
+      const other = await db.connect();
+      try {
+        await other.query('SELECT pg_advisory_lock(73182, $1)', [symbol.rows[0].id]);
+        const result = await http.post('/api/market-data/AAPL/sync').send(range).expect(409);
+        assert.equal(result.body.code, 'SYNC_IN_PROGRESS');
+        assert.equal(result.headers['retry-after'], '2');
+      } finally { await other.query('SELECT pg_advisory_unlock(73182, $1)', [symbol.rows[0].id]); other.release(); }
+    });
+
+    await t.test('provider failure and invalid batch preserve bars and persist failure outside rollback', async () => {
+      const before = (await http.get('/api/market-data/AAPL/bars').query(range)).body;
+      provider.fetch = async () => { throw new ProviderFailure('PROVIDER_UNAVAILABLE', false); };
+      await http.post('/api/market-data/AAPL/sync').send(range).expect(503);
+      let after = (await http.get('/api/market-data/AAPL/bars').query(range)).body;
+      assert.deepEqual(after.bars, before.bars);
+      assert.equal(after.lastSync.status, 'FAILED');
+      assert.equal(after.freshness.status, 'FRESH');
+      provider.fetch = async (...args) => { const batch = await originalFetch(...args); batch.bars.pop(); return batch; };
+      await http.post('/api/market-data/AAPL/sync').send(range).expect(502);
+      after = (await http.get('/api/market-data/AAPL/bars').query(range)).body;
+      assert.deepEqual(after.bars, before.bars);
+      assert.equal(after.lastSync.error.code, 'INVALID_PROVIDER_DATA');
+      provider.fetch = originalFetch;
+    });
+
+    await t.test('partial transaction writes roll back together and the sync failure remains visible', async () => {
+      const repo = app.get(MarketDataRepository);
+      const upsert = repo.upsert.bind(repo);
+      const before = (await http.get('/api/market-data/AAPL/bars').query(range)).body;
+      repo.upsert = async (client, symbolId, series, bars, now) => {
+        await upsert(client, symbolId, series, [{ ...bars[0], open: '99.00000000', high: '100000.00000000', low: '0.01000000' }], now);
+        throw new Error('Simulated mid-transaction failure');
+      };
+      await http.post('/api/market-data/AAPL/sync').send(range).expect(503);
+      repo.upsert = upsert;
+      const after = (await http.get('/api/market-data/AAPL/bars').query(range)).body;
+      assert.deepEqual(after.bars, before.bars);
+      assert.equal(after.lastSync.status, 'FAILED');
+    });
+
+    await t.test('abandoned sync runs recover after the connection lock disappears', async () => {
+      await db.query(`INSERT INTO market_data_sync_runs (symbol_id, timeframe, provider, feed, adjustment, from_date, to_date, status)
+        SELECT id, '1d', 'fixture', 'synthetic', 'unadjusted', $1, $2, 'RUNNING' FROM symbols WHERE ticker = 'AAPL'`, [range.from, range.to]);
+      await http.post('/api/market-data/AAPL/sync').send(range).expect(200);
+      assert.equal((await db.query("SELECT * FROM market_data_sync_runs WHERE status = 'RUNNING'")).rowCount, 0);
+      assert.ok((await db.query("SELECT * FROM market_data_sync_runs WHERE error_message LIKE 'Previous sync%'")).rowCount);
+    });
+
+    await t.test('declared data gaps are exposed; historic range does not change global freshness', async () => {
+      provider.fetch = async (...args) => {
+        const batch = await originalFetch(...args);
+        const missing = batch.bars.splice(2, 1)[0];
+        batch.missingSessions.push(missing.sessionDate);
+        return batch;
+      };
+      await http.post('/api/market-data/MSFT/sync').send(range).expect(200);
+      const result = await http.get('/api/market-data/MSFT/bars').query(range).expect(200);
+      assert.equal(result.body.gaps.length, 1);
+      const historical = await http.get('/api/market-data/AAPL/bars').query({ from: range.from, to: '2026-11-04' });
+      assert.equal(historical.body.freshness.latestAvailableSession, range.to);
+      provider.fetch = originalFetch;
+    });
+
+    await t.test('watchlist deletion is idempotent and retains historical bars', async () => {
+      await http.delete('/api/watchlist/AAPL').expect(204);
+      await http.delete('/api/watchlist/AAPL').expect(204);
+      const list = await http.get('/api/watchlist').expect(200);
+      assert.equal(list.body.length, 0);
+      const result = await http.get('/api/market-data/AAPL/bars').query(range).expect(200);
+      assert.ok(result.body.bars.length > 0);
+    });
+
+    await t.test('fictional practice persists, calculates P&L and rejects duplicate concurrent actions', async () => {
+      const before = await http.get('/api/learning/practice').expect(200);
+      assert.equal(before.body.liveMarketAssessment, 'UNAVAILABLE');
+      assert.equal(before.body.scenario.fictional, true);
+      assert.equal(before.body.scenario.observedPrices.length, 1);
+      await http.post('/api/learning/practice/actions').send({ action: 'BUY', expectedRevision: 0, price: '1.00' }).expect(400);
+      await http.post('/api/learning/practice/actions').send({ action: 'BUY', expectedRevision: '0' }).expect(400);
+      await http.post('/api/learning/practice/actions').send({ action: 'SHORT', expectedRevision: 0 }).expect(400);
+      const bought = await http.post('/api/learning/practice/actions').send({ action: 'BUY', expectedRevision: 0 }).expect(200);
+      assert.equal(bought.body.account.cash, '900.00');
+      const requests = await Promise.all([1, 2].map(() => http.post('/api/learning/practice/actions').send({ action: 'NEXT_DAY', expectedRevision: 1 })));
+      assert.deepEqual(requests.map(result => result.status).sort(), [200, 409]);
+      assert.equal(requests.find(result => result.status === 409)?.body.code, 'PRACTICE_STATE_CHANGED');
+      const held = await http.get('/api/learning/practice').expect(200);
+      assert.equal(held.body.scenario.day, 2);
+      assert.equal(held.body.account.unrealizedPnl, '-5.00');
+      const sold = await http.post('/api/learning/practice/actions').send({ action: 'SELL', expectedRevision: 2 }).expect(200);
+      assert.equal(sold.body.account.cash, '995.00');
+      assert.equal(sold.body.account.realizedPnl, '-5.00');
+      assert.equal(sold.body.trades.length, 2);
+      const restored = await http.get('/api/learning/practice').expect(200);
+      assert.deepEqual(restored.body, sold.body);
+      const barCount = (await db.query('SELECT * FROM ohlcv_bars')).rowCount;
+      await http.put('/api/watchlist/KO').send({ notes: 'Keep this research' }).expect(200);
+      const reset = await http.post('/api/learning/practice/actions').send({ action: 'RESET', expectedRevision: 3 }).expect(200);
+      assert.equal(reset.body.account.equity, '1000.00');
+      assert.equal(reset.body.scenario.day, 1);
+      assert.deepEqual(reset.body.trades, []);
+      assert.equal((await db.query('SELECT * FROM ohlcv_bars')).rowCount, barCount);
+      const watchlist = await http.get('/api/watchlist').expect(200);
+      assert.equal(watchlist.body[0].notes, 'Keep this research');
+      await http.post('/api/learning/practice/actions').send({ action: 'BUY', expectedRevision: 0 }).expect(409);
+    });
+
+    await t.test('a practice fill insert failure rolls back the cash update', async () => {
+      const before = await http.get('/api/learning/practice').expect(200);
+      await db.query(`CREATE FUNCTION reject_practice_fill() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated fill failure'; END $$;
+        CREATE TRIGGER reject_practice_fill BEFORE INSERT ON learning_practice_trades FOR EACH ROW EXECUTE FUNCTION reject_practice_fill()`);
+      try {
+        await http.post('/api/learning/practice/actions').send({ action: 'BUY', expectedRevision: before.body.revision }).expect(500);
+        const after = await http.get('/api/learning/practice').expect(200);
+        assert.deepEqual(after.body, before.body);
+      } finally { await db.query('DROP TRIGGER reject_practice_fill ON learning_practice_trades; DROP FUNCTION reject_practice_fill()'); }
+    });
+  } finally {
+    await app.close();
+    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+    await admin.end();
+  }
+});

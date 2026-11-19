@@ -1,0 +1,463 @@
+<div class="page-heading learn-heading">
+  <div>
+    <p class="lesson-eyebrow">
+      เรียนรู้ทีละขั้น · ใช้เงินจำลองเท่านั้น
+    </p>
+    <h1>
+      ไม่รู้เรื่องหุ้น ก็เริ่มเข้าใจได้
+    </h1>
+    <p class="page-description">
+      เริ่มจากหุ้นสมมติ 1 หุ้น ดูว่าเงินของคุณเปลี่ยนอย่างไร แล้วค่อยสำรวจกราฟ
+    </p>
+  </div>
+</div>
+
+<section class="market-truth" aria-labelledby="market-truth-heading">
+  <div class="market-truth-title">
+    <h2 id="market-truth-heading">
+      ตลาดจริงตอนนี้เป็นอย่างไร?
+    </h2>
+    <span class="chip warning">
+      ยังประเมินไม่ได้
+    </span>
+  </div>
+  <p>
+    แอปตอนนี้ใช้ราคาที่สร้างขึ้นเพื่อฝึก ไม่ได้เชื่อมราคาตลาดจริง จึงยังบอกไม่ได้ว่าตลาดกำลังขึ้นหรือลง หรือควรซื้อหุ้นตัวไหน
+  </p>
+  <small>
+    Fixture data = ข้อมูลจำลอง · “Up to date” หมายถึงข้อมูลจำลองถูกโหลดครบ ไม่ใช่สัญญาณให้ซื้อ
+  </small>
+</section>
+
+<nav class="lesson-steps" aria-label="ขั้นตอนการเรียนรู้">
+  @for (item of steps; track item.key; let index = $index) {
+    <button type="button" (click)="setStep(item.key)" [class.current]="step === item.key" [attr.aria-current]="step === item.key ? 'step' : null">
+      <span class="lesson-step-number" aria-hidden="true">
+        {{ index + 1 }}
+      </span>
+      <span>
+        {{ item.label }}
+      </span>
+    </button>
+  }
+</nav>
+
+@if (step === 'basics') {
+  <section class="lesson-panel" aria-labelledby="basics-heading">
+    <p class="section-label">
+      พื้นฐานที่ใช้ในบทนี้ · ตัวเลขเป็นดอลลาร์สหรัฐ (USD)
+    </p>
+    <h2 id="basics-heading" #stepHeading tabindex="-1">
+      ซื้อหุ้น คือซื้ออะไร?
+    </h2>
+    <p class="lesson-intro">
+      หุ้น (Share) คือส่วนหนึ่งของความเป็นเจ้าของบริษัท ราคาหุ้นขึ้นหรือลงได้ การซื้อจึงไม่ได้รับประกันว่าจะมีกำไร
+    </p>
+    <div class="share-example" aria-label="ตัวอย่างต้นทุนซื้อหุ้น">
+      <div>
+        <span class="muted">
+          จำนวนหุ้น (Quantity)
+        </span>
+        <strong>
+          1 หุ้น
+        </strong>
+      </div>
+      <span class="example-operator" aria-hidden="true">
+        ×
+      </span>
+      <div>
+        <span class="muted">
+          ราคาต่อหุ้น (Price)
+        </span>
+        <strong>
+          $100
+        </strong>
+      </div>
+      <span class="example-operator" aria-hidden="true">
+        =
+      </span>
+      <div>
+        <span class="muted">
+          เงินที่จ่ายในตัวอย่าง
+        </span>
+        <strong>
+          $100
+        </strong>
+      </div>
+    </div>
+    <dl class="basics-list">
+      <div>
+        <dt>
+          เงินสด (Cash)
+        </dt>
+        <dd>
+          เงินที่ยังไม่ได้ซื้อหุ้น ถ้าเริ่มด้วย $1,000 แล้วซื้อ 1 หุ้นที่ $100 จะเหลือเงินสด $900
+        </dd>
+      </div>
+      <div>
+        <dt>
+          มูลค่าหุ้นที่ถือ (Position value)
+        </dt>
+        <dd>
+          จำนวนหุ้นที่ถือคูณราคาตอนนี้ ถ้าราคาลดเหลือ $95 หุ้น 1 หุ้นของคุณก็มีมูลค่า $95
+        </dd>
+      </div>
+      <div>
+        <dt>
+          กำไร/ขาดทุน (Profit / Loss)
+        </dt>
+        <dd>
+          ซื้อ $100 แล้วขาย $95 จะขาดทุน $5 ก่อนค่าใช้จ่าย คุณอาจเสียเงินได้ แม้คิดว่าบริษัทนั้นดี
+        </dd>
+      </div>
+    </dl>
+    <div class="lesson-bottom">
+      <div>
+        <strong>
+          ลองให้เห็นด้วยตัวเอง
+        </strong>
+        <p>
+          เงินสมมติ $1,000 · หุ้นสมมติ DEMO · ไม่ต้องเชื่อมบัญชีโบรกเกอร์
+        </p>
+      </div>
+      <button class="primary" type="button" (click)="setStep('practice')">
+        เริ่มฝึกด้วยเงินจำลอง
+      </button>
+    </div>
+  </section>
+}
+
+@if (step === 'practice') {
+  <section class="lesson-panel practice-panel" aria-labelledby="practice-heading" [attr.aria-busy]="loading || !!pending">
+    <div class="practice-heading">
+      <div>
+        <p class="section-label">
+          แบบฝึก ไม่ใช่คำแนะนำซื้อขาย
+        </p>
+        <h2 id="practice-heading" #stepHeading tabindex="-1">
+          ลองซื้อ–ขายหุ้นสมมติ 1 หุ้น
+        </h2>
+      </div>
+      @if (state) {
+        <button class="quiet" type="button" (click)="confirmReset = true" [disabled]="loading || !!pending || !!error">
+          เริ่มตัวอย่างใหม่
+        </button>
+      }
+    </div>
+    @if (error) {
+      <div class="alert error" role="alert">
+        <div>
+          <strong>
+            ยังทำรายการต่อไม่ได้
+          </strong>
+          <p>
+            {{ error }} ตัวเลขที่เห็นอาจเป็นสถานะก่อนหน้า กรุณาโหลดสถานะก่อนทำรายการใหม่
+          </p>
+        </div>
+        <button type="button" (click)="load()" [disabled]="loading || !!pending">
+          โหลดสถานะฝึกอีกครั้ง
+        </button>
+      </div>
+    }
+    @if (loading && !state) {
+      <p class="empty" role="status">
+        กำลังเปิดบัญชีเงินจำลอง…
+      </p>
+    }
+    <p class="notice" [class.has-message]="notice" role="status" aria-live="polite">
+      {{ notice }}
+    </p>
+    @if (state; as practice) {
+      @if (confirmReset) {
+        <div class="alert warning" role="alert">
+          <p>
+            เริ่มแบบฝึกใหม่ด้วยเงินสมมติ $1,000 และล้างเฉพาะประวัติฝึกนี้? ข้อมูล Watchlist และกราฟจะยังอยู่
+          </p>
+          <div class="actions">
+            <button type="button" (click)="act('RESET')" [disabled]="!can('RESET')">
+              ยืนยันเริ่มใหม่
+            </button>
+            <button class="quiet" type="button" (click)="confirmReset = false" [disabled]="!!pending">
+              ยกเลิก
+            </button>
+          </div>
+        </div>
+      }
+      <div class="practice-quote">
+        <div>
+          <span class="chip fixture">
+            DEMO · หุ้นสมมติ
+          </span>
+          <p class="practice-price">
+            {{ practice.scenario.price | currency:'USD':'symbol':'1.2-2' }}
+            <span>
+              ต่อหุ้น
+            </span>
+          </p>
+          <p class="muted">
+            วันสมมติที่ {{ practice.scenario.day }} จาก {{ practice.scenario.totalDays }} · ดอลลาร์สหรัฐ (USD)
+          </p>
+        </div>
+        <p class="quote-explanation">
+          ราคาชุดนี้กำหนดไว้เพื่อสอนเรื่องเงินและผลต่างราคา ไม่ใช่ข้อมูลย้อนหลังหรือการคาดการณ์ตลาด
+        </p>
+      </div>
+      <div class="practice-actions">
+        @if (completed) {
+          <button class="primary" type="button" (click)="setStep('review')">
+            ทบทวนสิ่งที่ได้เรียน
+          </button>
+        } @else {
+          @if (practice.account.shares === 0) {
+            <button class="primary" type="button" (click)="act('BUY')" [disabled]="!can('BUY')">
+              {{ pending === 'BUY' ? 'กำลังซื้อ…' : 'ซื้อหุ้นสมมติ 1 หุ้น' }}
+            </button>
+          }
+          @if (practice.allowedActions.includes('NEXT_DAY')) {
+            <button type="button" (click)="act('NEXT_DAY')" [disabled]="!can('NEXT_DAY')" [class.primary]="practice.account.shares === 1 && practice.scenario.day === 1">
+              {{ pending === 'NEXT_DAY' ? 'กำลังเปลี่ยนวัน…' : 'ดูวันถัดไป' }}
+            </button>
+          } @else {
+            <span class="muted">
+              ถึงวันสุดท้ายของตัวอย่างแล้ว
+            </span>
+          }
+          @if (practice.account.shares === 1) {
+            <button type="button" (click)="act('SELL')" [disabled]="!can('SELL')" [class.primary]="practice.scenario.day > 1">
+              {{ pending === 'SELL' ? 'กำลังขาย…' : 'ขายหุ้นสมมติ 1 หุ้น' }}
+            </button>
+          }
+        }
+      </div>
+      <p class="practice-cost-note">
+        ตัวเลขทั้งหมดเป็นเงินจำลอง แบบฝึกนี้ไม่คิดค่าธรรมเนียม ภาษี และอัตราแลกเปลี่ยน
+      </p>
+      <ol class="practice-price-path" aria-label="ราคาที่เห็นแล้วในแบบฝึก">
+        @for (point of practice.scenario.observedPrices; track point.day) {
+          <li [class.current]="point.day === practice.scenario.day">
+            <span>
+              วันที่ {{ point.day }}
+            </span>
+            <strong>
+              {{ point.price | currency:'USD':'symbol':'1.2-2' }}
+            </strong>
+          </li>
+        }
+      </ol>
+      <dl class="practice-balances" aria-label="สถานะเงินจำลอง">
+        <div>
+          <dt>
+            เงินสดที่เหลือ (Cash)
+          </dt>
+          <dd data-testid="practice-cash">
+            {{ practice.account.cash | currency:'USD':'symbol':'1.2-2' }}
+          </dd>
+          <p>
+            ส่วนที่ยังไม่ได้ซื้อหุ้น
+          </p>
+        </div>
+        <div>
+          <dt>
+            มูลค่าหุ้นที่ถือ
+          </dt>
+          <dd data-testid="practice-position">
+            {{ practice.account.positionValue | currency:'USD':'symbol':'1.2-2' }}
+          </dd>
+          <p>
+            ตอนนี้ถือ {{ practice.account.shares }} หุ้น
+          </p>
+        </div>
+        <div>
+          <dt>
+            มูลค่ารวม (Equity)
+          </dt>
+          <dd data-testid="practice-equity">
+            {{ practice.account.equity | currency:'USD':'symbol':'1.2-2' }}
+          </dd>
+          <p>
+            เงินสด + มูลค่าหุ้นที่ถือ
+          </p>
+        </div>
+        <div class="practice-result" [class.loss]="practice.account.totalPnl.startsWith('-')">
+          <dt>
+            กำไร/ขาดทุนรวมที่จำลอง
+          </dt>
+          <dd data-testid="practice-total-pnl">
+            {{ practice.account.totalPnl | currency:'USD':'symbol':'1.2-2' }}
+          </dd>
+          <p>
+            เทียบกับเงินเริ่มต้น {{ practice.account.startingCash | currency:'USD':'symbol':'1.0-0' }}
+          </p>
+        </div>
+      </dl>
+      <div class="practice-coach" aria-live="polite">
+        @if (completed) {
+          <h3>
+            คุณได้ลองซื้อและขายแล้ว
+          </h3>
+          <p>
+            ลองสังเกตว่าเงินสดกับกำไร/ขาดทุนเปลี่ยนอย่างไร ผลแบบฝึกนี้ไม่ได้ยืนยันว่าคุณจะทำกำไรในตลาดจริง
+          </p>
+        } @else if (practice.account.shares === 0) {
+          <h3>
+            เริ่มจากดูว่าเงินสดเปลี่ยนเป็นหุ้นอย่างไร
+          </h3>
+          <p>
+            ซื้อหุ้นสมมติ 1 หุ้น แล้วเปรียบเทียบเงินสดกับมูลค่าหุ้นที่ถือ คุณยังไม่ได้กำไรเพียงเพราะกดซื้อ
+          </p>
+        } @else {
+          <h3>
+            คุณถือหุ้นสมมติอยู่ 1 หุ้น
+          </h3>
+          <p>
+            ซื้อที่ {{ practice.account.entryPrice | currency:'USD':'symbol':'1.2-2' }} · ราคาตอนนี้ {{ practice.scenario.price | currency:'USD':'symbol':'1.2-2' }} · กำไร/ขาดทุนที่ยังไม่ขาย (Unrealized):
+            <strong data-testid="practice-unrealized-pnl">
+              {{ practice.account.unrealizedPnl | currency:'USD':'symbol':'1.2-2' }}
+            </strong>
+          </p>
+          <p>
+            ลองเลื่อนไปวันถัดไปเพื่อดูผลของราคา หรือขายหุ้นสมมติเพื่อดูการบันทึกผลที่ขายแล้ว
+          </p>
+        }
+      </div>
+      <p class="practice-realized">
+        ผลที่ขายแล้ว (Realized):
+        <strong data-testid="practice-realized-pnl">
+          {{ practice.account.realizedPnl | currency:'USD':'symbol':'1.2-2' }}
+        </strong>
+      </p>
+      <details class="practice-assumptions">
+        <summary>
+          สมมติฐานของแบบฝึกนี้
+        </summary>
+        <p>
+          ซื้อหรือขายได้ครั้งละ 1 หุ้นที่ราคาตัวอย่างทันที ค่าธรรมเนียม $0 และส่วนต่างราคาซื้อขาย/Slippage $0 ไม่รวมภาษี เงินปันผล และอัตราแลกเปลี่ยนเงินจริง ไม่มีการยืมเงินหรือขายชอร์ต
+        </p>
+        <p>
+          การซื้อขายจริงอาจมีค่าใช้จ่าย ราคาที่ได้รับอาจต่างจากที่คาด และอาจขาดทุนมากกว่าแบบฝึกนี้
+        </p>
+      </details>
+      @if (practice.trades.length) {
+        <details class="practice-history">
+          <summary>
+            ประวัติฝึกล่าสุด ({{ practice.trades.length }} รายการ)
+          </summary>
+          <ol>
+            @for (trade of practice.trades; track trade.id) {
+              <li>
+                <span>
+                  {{ trade.action === 'BUY' ? 'ซื้อ' : 'ขาย' }} 1 หุ้น · วันสมมติที่ {{ trade.day }}
+                </span>
+                <strong>
+                  {{ trade.price | currency:'USD':'symbol':'1.2-2' }}
+                </strong>
+                @if (trade.realizedPnl !== null) {
+                  <span>
+                    ผลต่าง {{ trade.realizedPnl | currency:'USD':'symbol':'1.2-2' }}
+                  </span>
+                }
+              </li>
+            }
+          </ol>
+        </details>
+      }
+    }
+  </section>
+}
+
+@if (step === 'review') {
+  <section class="lesson-panel" aria-labelledby="review-heading">
+    <p class="section-label">
+      ความเข้าใจที่ควรได้จากบทนี้
+    </p>
+    <h2 id="review-heading" #stepHeading tabindex="-1">
+      ฝึกแล้ว เรามั่นใจเรื่องอะไรได้บ้าง?
+    </h2>
+    <p class="lesson-intro">
+      คุณเริ่มเข้าใจว่าการซื้อ–ขายทำให้เงินเปลี่ยนอย่างไร แต่ความเข้าใจนี้ยังไม่ใช่หลักฐานว่ากลยุทธ์จะได้กำไร หรือว่าควรซื้อหุ้นจริงตอนนี้
+    </p>
+    <fieldset class="lesson-quiz">
+      <legend>
+        ถ้าแบบฝึกนี้ได้กำไร แปลว่าซื้อหุ้นจริงแล้วจะกำไรแน่นอนหรือไม่?
+      </legend>
+      <div class="actions">
+        <button type="button" (click)="quizAnswer = 'yes'" [attr.aria-pressed]="quizAnswer === 'yes'">
+          มั่นใจได้
+        </button>
+        <button type="button" (click)="quizAnswer = 'no'" [attr.aria-pressed]="quizAnswer === 'no'">
+          ยังสรุปแบบนั้นไม่ได้
+        </button>
+      </div>
+      @if (quizAnswer) {
+        <p class="quiz-feedback" role="status">
+          {{ quizAnswer === 'no' ? 'ใช่ครับ ผลจากตัวอย่างสมมติไม่ยืนยันผลในตลาดจริง' : 'ยังมั่นใจแบบนั้นไม่ได้ครับ เพราะราคาและเงื่อนไขในแบบฝึกถูกกำหนดไว้' }}
+          ตลาดจริงมีความไม่แน่นอนและค่าใช้จ่ายที่ตัวอย่างนี้ไม่ได้จำลองครบ
+        </p>
+      }
+    </fieldset>
+    <h3 class="review-subheading">
+      ถ้าจะประเมินตลาดจริง ต้องรู้เพิ่มอะไร?
+    </h3>
+    <dl class="basics-list review-list">
+      <div>
+        <dt>
+          ภาพตลาดโดยรวม (Market overview)
+        </dt>
+        <dd>
+          ต้องมีข้อมูลจริงพร้อมแหล่งที่มาและเวลา เช่น ดัชนีที่รวมหลายบริษัท เพื่อดูทิศทางและการแกว่งของราคา หุ้นตัวเดียวบอกภาพตลาดทั้งหมดไม่ได้ ส่วนนี้ยังไม่ได้เชื่อมในแอป
+        </dd>
+      </div>
+      <div>
+        <dt>
+          เป้าหมายและความเสี่ยง (Risk)
+        </dt>
+        <dd>
+          รู้ว่าจะถือไว้นานแค่ไหน เงินก้อนนี้จำเป็นต้องใช้เมื่อไร และยอมรับการขาดทุนได้เท่าไร การกระจายการลงทุนช่วยลดความเสี่ยงบางส่วน แต่ไม่ได้รับประกันว่าจะไม่ขาดทุน
+        </dd>
+      </div>
+      <div>
+        <dt>
+          เหตุผลและแผน (Trade plan)
+        </dt>
+        <dd>
+          เข้าใจบริษัท มีเหตุผลที่จะซื้อ และรู้ว่าจะทบทวนหรือออกจากสถานะเมื่อไร คำสั่งหยุดขาดทุน (Stop order) ไม่ได้รับประกันว่าจะขายได้ตรงราคาที่ตั้งไว้
+        </dd>
+      </div>
+      <div>
+        <dt>
+          ค่าใช้จ่ายและเหตุการณ์สำคัญ
+        </dt>
+        <dd>
+          ตรวจค่าธรรมเนียม ภาษี ค่าเงิน และข่าวหรืองบการเงินที่อาจเปลี่ยนราคา การรอดูข้อมูลเพิ่มหรือไม่เทรดก็เป็นทางเลือกได้
+        </dd>
+      </div>
+    </dl>
+    <div class="lesson-bottom">
+      <div>
+        <strong>
+          ขั้นถัดไปยังเป็นการฝึก
+        </strong>
+        <p>
+          ลองสำรวจ Watchlist และกราฟจำลอง โดยยังไม่ส่งคำสั่งเงินจริง
+        </p>
+      </div>
+      <a class="button" routerLink="/watchlist">
+        สำรวจกราฟจำลอง
+      </a>
+    </div>
+    <div class="learning-sources">
+      <span>
+        อ่านพื้นฐานจากแหล่งข้อมูลทางการ (ภาษาอังกฤษ)
+      </span>
+      <a href="https://www.investor.gov/introduction-investing/investing-basics/investment-products/stocks" target="_blank" rel="noopener noreferrer">
+        Investor.gov · หุ้นและความเสี่ยง
+      </a>
+      <a href="https://www.investor.gov/introduction-investing/getting-started/asset-allocation" target="_blank" rel="noopener noreferrer">
+        Investor.gov · การกระจายการลงทุน
+      </a>
+      <a href="https://www.investor.gov/introduction-investing/general-resources/news-alerts/alerts-bulletins/investor-bulletins-14" target="_blank" rel="noopener noreferrer">
+        Investor.gov · ประเภทคำสั่งซื้อขาย
+      </a>
+    </div>
+  </section>
+}

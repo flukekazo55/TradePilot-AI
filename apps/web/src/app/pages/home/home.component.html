@@ -1,0 +1,155 @@
+<div class="discovery-hero">
+  <div class="discovery-heading">
+    <p class="lesson-eyebrow">
+      เริ่มจากเรื่องที่คุณสนใจ
+    </p>
+    <h1>
+      รู้จักหุ้น ผ่านบริษัทที่คุ้นเคย
+    </h1>
+    <p class="page-description">
+      คัดบริษัท Tech และยานยนต์ให้เริ่มศึกษา เลือกสักบริษัทที่อยากรู้จัก แล้วเก็บไว้ในรายการติดตาม (Watchlist) ได้เลย
+    </p>
+  </div>
+  <figure class="discovery-art">
+    <div class="market-scene" aria-hidden="true">
+      <div class="scene-platform"></div>
+      <div class="scene-bars">
+        <span class="scene-bar bar-one"></span>
+        <span class="scene-bar bar-two"></span>
+        <span class="scene-bar bar-three"></span>
+      </div>
+      <div class="scene-pilot">
+        <img src="assets/brand/tradepilot-mark.png" alt="" width="86" height="86">
+      </div>
+      <span class="scene-token token-tech">
+        Tech
+      </span>
+      <span class="scene-token token-auto">
+        Auto
+      </span>
+    </div>
+    <figcaption>
+      ภาพประกอบ · ไม่ใช่กราฟราคาจริง
+    </figcaption>
+  </figure>
+</div>
+
+<aside class="discovery-context" aria-label="เกี่ยวกับรายชื่อหุ้น">
+  <span class="chip fixture">
+    สำหรับเริ่มศึกษา
+  </span>
+  <p>
+    คัดตามความสนใจ ไม่ใช่สัญญาณให้ซื้อหรือการจัดอันดับผลตอบแทน กราฟในแอปยังใช้ราคาจำลอง จึงยังบอกภาวะตลาดจริงตอนนี้ไม่ได้
+  </p>
+</aside>
+
+<section aria-labelledby="discovery-title" [attr.aria-busy]="loading">
+  <div class="discovery-toolbar">
+    <h2 id="discovery-title">
+      หุ้นที่แนะนำให้รู้จัก
+    </h2>
+    <a class="discovery-text-link" routerLink="/watchlist">
+      รายการที่ฉันติดตาม →
+    </a>
+  </div>
+  <div class="interest-filters" role="group" aria-label="เลือกหมวดหุ้น">
+    <button *ngFor="let option of categories" type="button" [attr.aria-pressed]="category === option.id" (click)="category = option.id">
+      {{ option.label }}
+      <span *ngIf="!loading && !error" class="interest-count">
+        {{ count(option.id) }}
+      </span>
+    </button>
+  </div>
+  <p class="category-description">
+    {{ categoryDescription }}
+  </p>
+
+  <p *ngIf="loading" class="discovery-loading" role="status">
+    กำลังโหลดบริษัทที่น่าสนใจ…
+  </p>
+  <div *ngIf="error && !loading" class="alert error" role="alert">
+    <p>
+      {{ error }}
+    </p>
+    <button type="button" (click)="load()">
+      ลองโหลดรายชื่ออีกครั้ง
+    </button>
+  </div>
+  <ng-container *ngIf="!loading && !error">
+    <p class="discovery-announcement" role="status" aria-live="polite">
+      {{ notice }}
+    </p>
+    <div class="discovery-grid">
+      <article *ngFor="let item of visibleSymbols; trackBy: trackSymbol" class="discovery-card" [attr.aria-label]="item.symbol + ' ' + item.name">
+        <div class="discovery-company">
+          <span class="company-mark large" aria-hidden="true">
+            {{ item.symbol.slice(0, 1) }}
+          </span>
+          <div>
+            <h3>
+              {{ item.symbol }}
+            </h3>
+            <p class="company-name">
+              {{ item.name }}
+            </p>
+          </div>
+          <span class="discovery-exchange">
+            {{ item.exchange }}
+          </span>
+        </div>
+        <p class="company-explanation">
+          {{ item.familiarFor }}
+        </p>
+        <div class="study-prompt">
+          <h4>
+            เริ่มศึกษาตรงไหนดี?
+          </h4>
+          <p>
+            {{ item.studyFocus }}
+          </p>
+        </div>
+        <div *ngIf="cardErrors[item.symbol]" class="alert error discovery-card-error" role="alert">
+          {{ cardErrors[item.symbol] }}
+        </div>
+        <div class="discovery-actions">
+          <button type="button" [class.primary]="needsSync(item.symbol)" [class.quiet]="!needsSync(item.symbol)"
+            [disabled]="pending[item.symbol]" [attr.aria-disabled]="!needsSync(item.symbol)"
+            [attr.aria-label]="followLabel(item.symbol) + ' ' + item.symbol" (click)="follow(item.symbol)">
+            {{ followLabel(item.symbol) }}
+          </button>
+          <a *ngIf="watched[item.symbol] && !pending[item.symbol]" class="discovery-text-link" [routerLink]="['/symbols', item.symbol]">
+            ดูกราฟจำลอง →
+          </a>
+        </div>
+        <div class="discovery-source">
+          <a [href]="item.sourceUrl" target="_blank" rel="noopener noreferrer" [attr.aria-label]="'ข้อมูลจากบริษัท ' + item.symbol + ' (เปิดแท็บใหม่)'">
+            ข้อมูลจากบริษัท ↗
+          </a>
+          <span>
+            ตรวจข้อมูล {{ item.verifiedOn | sessionDate:'dd/MM/yyyy' }}
+          </span>
+        </div>
+      </article>
+    </div>
+    <p *ngIf="!visibleSymbols.length" class="discovery-loading" role="status">
+      ยังไม่มีบริษัทที่รองรับในหมวดนี้ ลองเลือกอีกหมวดหรือเพิ่มหุ้นจาก Watchlist
+    </p>
+    <p class="discovery-footnote">
+      รู้จักสินค้าของบริษัทเป็นจุดเริ่มต้น แต่ยังต้องศึกษารายได้ กำไร และความเสี่ยงก่อนตัดสินใจลงทุน หุ้นในหมวดเดียวกันอาจได้รับผลกระทบพร้อมกันได้
+    </p>
+  </ng-container>
+</section>
+
+<aside class="discovery-learn" aria-labelledby="discovery-learn-title">
+  <div>
+    <h2 id="discovery-learn-title">
+      ยังไม่รู้ว่าจะเริ่มดูหุ้นอย่างไร?
+    </h2>
+    <p>
+      เรียนคำศัพท์พื้นฐานภาษาไทย แล้วลองซื้อ–ขายหุ้นสมมติด้วยเงินจำลอง ไม่มีการส่งคำสั่งซื้อจริง
+    </p>
+  </div>
+  <a class="button" routerLink="/learn">
+    เริ่มเรียนและฝึกเทรด →
+  </a>
+</aside>

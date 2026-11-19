@@ -1,0 +1,321 @@
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a routerLink="/watchlist">
+    Watchlist
+  </a>
+  <span aria-hidden="true">
+    /
+  </span>
+  <span aria-current="page">
+    {{ symbol }}
+  </span>
+</nav>
+<div class="page-heading symbol-heading">
+  <div class="symbol-identity">
+    <span class="company-mark large" aria-hidden="true">
+      {{ symbol.slice(0, 1) }}
+    </span>
+    <div>
+      <div class="symbol-title">
+        <h1>
+          {{ symbol }}
+        </h1>
+        @if (data) {
+          <app-freshness [freshness]="data.freshness" />
+        }
+      </div>
+      <p class="page-description">
+        {{ data?.symbol?.name || 'US equities' }} · {{ data?.symbol?.exchange }}
+      </p>
+    </div>
+  </div>
+  <button class="primary" type="button" (click)="sync()" [disabled]="syncing || loading || !data">
+    {{ syncing ? 'Syncing…' : 'Sync latest' }}
+  </button>
+</div>
+<p class="session-note">
+  กราฟนี้ใช้ราคาจำลอง (Fixture data) เพื่อฝึกอ่านกราฟ ไม่ใช่ราคาตลาดจริงหรือคำแนะนำให้ซื้อ
+</p>
+@if (loadError) {
+  <div class="alert error" role="alert">
+    <span>
+      {{ loadError }}
+    </span>
+    <button type="button" (click)="reload()" [disabled]="loading">
+      Retry loading
+    </button>
+  </div>
+}
+@if (syncError || data?.lastSync?.error) {
+  <div class="alert error" role="alert">
+    <div>
+      <strong>
+        We couldn't update the prices
+      </strong>
+      <p>
+        {{ syncError || data?.lastSync?.error?.message }} Your saved chart is still available.
+      </p>
+    </div>
+    <button type="button" (click)="retrySync()" [disabled]="syncing || loading">
+      Retry sync
+    </button>
+  </div>
+}
+<p class="notice" role="status" aria-live="polite" [class.has-message]="notice">
+  {{ notice }}
+</p>
+@if (data; as result) {
+  @if (result.freshness.sessionStatus === 'IN_PROGRESS' || result.freshness.sessionStatus === 'BEFORE_OPEN') {
+    <div class="session-note" role="status">
+      Today's US session is not complete. The chart shows closed sessions only.
+    </div>
+  }
+  @if (result.freshness.status === 'STALE') {
+    <div class="alert warning" role="status">
+      <div>
+        <strong>
+          A newer session is available
+        </strong>
+        <p>
+          Your saved prices end on {{ result.freshness.latestAvailableSession }}. The latest closed session is {{ result.freshness.latestCompletedSession }}.
+        </p>
+      </div>
+      <button type="button" (click)="sync()" [disabled]="syncing || loading">
+        Sync latest
+      </button>
+    </div>
+  }
+  <section class="chart-panel" aria-labelledby="chart-heading" [attr.aria-busy]="loading || syncing">
+    <div class="chart-heading">
+      <div class="price-overview">
+        <h2 id="chart-heading" class="section-label">
+          Daily price &amp; volume
+        </h2>
+        @if (lastBar; as latest) {
+          <p class="closing-price">
+            {{ latest.close | number:'1.2-4' }}
+            <span>
+              USD
+            </span>
+          </p>
+          <p class="price-caption">
+            Close · {{ latest.sessionDate | sessionDate }}
+          </p>
+        } @else {
+          <p class="price-caption">
+            Completed daily sessions · USD
+          </p>
+        }
+      </div>
+      <div class="period-picker" role="group" aria-label="Chart period">
+        @for (period of periods; track period.days) {
+          <button type="button" [class.selected]="selectedPeriod === period.days" [attr.aria-pressed]="selectedPeriod === period.days" (click)="setPeriod(period.days)" [disabled]="loading || syncing">
+            {{ period.label }}
+          </button>
+        }
+        <button type="button" [class.selected]="selectedPeriod === 'custom' || customRangeOpen" [attr.aria-expanded]="customRangeOpen" aria-controls="custom-range" (click)="customRangeOpen = !customRangeOpen" [disabled]="loading || syncing">
+          Custom
+        </button>
+      </div>
+    </div>
+    @if (customRangeOpen) {
+      <form id="custom-range" class="range-form" (ngSubmit)="applyRange()" #rangeForm="ngForm">
+        <label>
+          From
+          <input type="date" name="from" [(ngModel)]="from" [min]="result.freshness.calendarFrom" [max]="result.freshness.marketDate" [disabled]="loading || syncing" required>
+        </label>
+        <label>
+          To
+          <input type="date" name="to" [(ngModel)]="to" [min]="result.freshness.calendarFrom" [max]="result.freshness.marketDate" [disabled]="loading || syncing" required>
+        </label>
+        <button type="submit" [disabled]="rangeForm.invalid || loading || syncing">
+          Apply range
+        </button>
+        @if (rangeError) {
+          <p class="range-error" role="alert">
+            {{ rangeError }}
+          </p>
+        }
+      </form>
+    }
+    @if (loading) {
+      <p class="chart-loading" role="status">
+        Updating chart…
+      </p>
+    }
+    @if (result.bars.length) {
+      <app-candle-chart [bars]="result.bars" [symbol]="symbol" />
+    } @else {
+      <div class="empty chart-empty">
+        <h3>
+          No prices in this range
+        </h3>
+        <p>
+          Load the daily history to start exploring. Weekends, holidays and sessions still in progress have no candle.
+        </p>
+        <button class="primary" type="button" (click)="sync({ from: result.from, to: result.to })" [disabled]="syncing || loading">
+          {{ syncing ? 'Loading prices…' : 'Load this range' }}
+        </button>
+      </div>
+    }
+    <div class="chart-caption">
+      <p>
+        {{ result.from }} to {{ result.to }} · {{ result.bars.length }} sessions
+      </p>
+      <span>
+        {{ result.series.provider }} / {{ result.series.feed }} · {{ result.series.adjustment }}
+      </span>
+    </div>
+    @if (result.gaps.length) {
+      <div class="gap-summary">
+        <details class="gaps">
+          <summary>
+            {{ result.gaps.length }} missing completed sessions in this range
+          </summary>
+          <p>
+            These sessions have no stored candle. Loading the range may fill them if the provider has data.
+          </p>
+          <p class="gap-dates">
+            {{ result.gaps.join(', ') }}
+          </p>
+        </details>
+        @if (result.bars.length) {
+          <button type="button" (click)="sync({ from: result.from, to: result.to })" [disabled]="syncing || loading">
+            Load this range
+          </button>
+        }
+      </div>
+    }
+  </section>
+
+  <details class="disclosure-panel provenance-panel">
+    <summary>
+      <span>
+        Data details
+      </span>
+      <span class="disclosure-description">
+        Source, freshness &amp; sync history
+      </span>
+    </summary>
+    <section class="provenance" aria-label="Series provenance and freshness">
+      <dl>
+        <div>
+          <dt>
+            Provider / feed
+          </dt>
+          <dd>
+            {{ result.series.provider }} / {{ result.series.feed }}
+          </dd>
+        </div>
+        <div>
+          <dt>
+            Adjustment
+          </dt>
+          <dd>
+            {{ result.series.adjustment }} · {{ result.series.timeframe }}
+          </dd>
+        </div>
+        <div>
+          <dt>
+            Latest stored US session
+          </dt>
+          <dd>
+            {{ result.freshness.latestAvailableSession || 'No data' }}
+          </dd>
+        </div>
+        <div>
+          <dt>
+            Latest completed US session
+          </dt>
+          <dd>
+            {{ result.freshness.latestCompletedSession || 'None in calendar' }}
+          </dd>
+        </div>
+        <div>
+          <dt>
+            Last successful ingestion (UTC)
+          </dt>
+          <dd>
+            {{ result.freshness.lastIngestedAt ? (result.freshness.lastIngestedAt | date:'MMM d, y HH:mm:ss':'UTC') : 'Never' }}
+          </dd>
+        </div>
+        <div>
+          <dt>
+            Last sync attempt (UTC)
+          </dt>
+          <dd>
+            {{ result.lastSync ? (result.lastSync.startedAt | date:'MMM d, y HH:mm:ss':'UTC') + ' · ' + result.lastSync.status : 'Never' }}
+          </dd>
+        </div>
+      </dl>
+      <p>
+        New York date: {{ result.freshness.marketDate }} · {{ result.freshness.sessionStatus.replaceAll('_', ' ') }} · Calendar: {{ result.freshness.calendarFrom }} to {{ result.freshness.calendarTo }}
+      </p>
+    </section>
+  </details>
+  @if (result.bars.length) {
+    <details class="disclosure-panel data-table">
+      <summary>
+        <span>
+          Daily OHLCV data
+        </span>
+        <span class="disclosure-description">
+          {{ result.bars.length }} sessions
+        </span>
+      </summary>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Daily OHLCV data table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">
+                Session (New York)
+              </th>
+              <th scope="col">
+                Open
+              </th>
+              <th scope="col">
+                High
+              </th>
+              <th scope="col">
+                Low
+              </th>
+              <th scope="col">
+                Close
+              </th>
+              <th scope="col">
+                Volume
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (bar of result.bars; track bar.sessionDate) {
+              <tr>
+                <th scope="row">
+                  {{ bar.sessionDate }}
+                </th>
+                <td>
+                  {{ bar.open }}
+                </td>
+                <td>
+                  {{ bar.high }}
+                </td>
+                <td>
+                  {{ bar.low }}
+                </td>
+                <td>
+                  {{ bar.close }}
+                </td>
+                <td>
+                  {{ bar.volume | number }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  }
+} @else if (loading) {
+  <div class="watchlist-surface empty" role="status">
+    Loading symbol data…
+  </div>
+}

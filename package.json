@@ -1,0 +1,26 @@
+{
+  "name": "tradepilot-ai",
+  "private": true,
+  "packageManager": "pnpm@9.12.3",
+  "engines": { "node": ">=20.11 <23" },
+  "scripts": {
+    "dev": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --parallel --filter @tradepilot/api --filter @tradepilot/web dev",
+    "dev:api": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/api dev",
+    "dev:web": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/web dev",
+    "build": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/api build && corepack pnpm --filter @tradepilot/web build",
+    "lint": "eslint apps packages e2e playwright.config.ts --ext .ts",
+    "test": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/api test",
+    "test:integration": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/api test:integration",
+    "test:e2e": "playwright test",
+    "db:up": "docker compose --env-file .env -f deploy/docker-compose.yml up -d --wait",
+    "db:migrate": "corepack pnpm --filter @tradepilot/api db:migrate",
+    "db:seed": "corepack pnpm --filter @tradepilot/api db:seed"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.51.1",
+    "@typescript-eslint/eslint-plugin": "7.18.0",
+    "@typescript-eslint/parser": "7.18.0",
+    "eslint": "8.57.1",
+    "typescript": "5.5.4"
+  }
+}

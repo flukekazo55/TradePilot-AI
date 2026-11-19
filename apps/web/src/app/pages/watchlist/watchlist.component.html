@@ -1,0 +1,290 @@
+<div class="page-heading">
+  <div>
+    <h1>
+      Watchlist
+    </h1>
+    <p class="page-description">
+      Follow companies and explore their daily prices.
+    </p>
+  </div>
+  <button class="primary" type="button" (click)="openPicker()" aria-haspopup="dialog">
+    Add symbol
+  </button>
+</div>
+
+<div class="watchlist-toolbar">
+  <div class="watchlist-summary" aria-label="Watchlist overview">
+    <strong>
+      {{ items.length }} {{ items.length === 1 ? 'company' : 'companies' }}
+    </strong>
+    <span class="summary-divider" aria-hidden="true"></span>
+    <span>
+      {{ freshCount }} up to date
+    </span>
+    @if (items.length - freshCount > 0) {
+      <span class="needs-data">
+        {{ items.length - freshCount }} need data
+      </span>
+    }
+  </div>
+  <button class="quiet" type="button" (click)="reload()" [disabled]="loading">
+    {{ loading && items.length ? 'Refreshing…' : 'Refresh status' }}
+  </button>
+</div>
+
+<p class="notice" role="status" aria-live="polite" [class.has-message]="notice">
+  {{ notice }}
+</p>
+@if (error) {
+  <div class="alert error" role="alert">
+    <span>
+      {{ error }}
+    </span>
+    <button type="button" (click)="reload()" [disabled]="loading">
+      Retry
+    </button>
+  </div>
+}
+<section class="watchlist-surface" aria-label="Your watched companies" [attr.aria-busy]="loading">
+  @if (loading && !items.length) {
+    <div class="empty" role="status">
+      Loading your watchlist…
+    </div>
+  } @else if (!items.length && !error) {
+    <div class="empty onboarding">
+      <img class="empty-mark" src="assets/brand/tradepilot-mark.png" width="64" height="64" alt="">
+      <h2>
+        Good research starts with a watchlist.
+      </h2>
+      <p>
+        Pick a company you follow. We'll load its daily price history so you can go straight to the chart.
+      </p>
+      <button class="primary" type="button" (click)="openPicker()" aria-haspopup="dialog">
+        Add your first symbol
+      </button>
+      <span class="empty-hint">
+        NASDAQ &amp; NYSE · Daily prices · USD
+      </span>
+    </div>
+  }
+  @if (items.length) {
+    <div class="list-columns" aria-hidden="true">
+      <span>
+        Company
+      </span>
+      <span>
+        Data status
+      </span>
+      <span>
+        Latest session
+      </span>
+      <span>
+        Explore
+      </span>
+    </div>
+    <ul class="watchlist" aria-label="Watched symbols">
+      @for (item of items; track item.symbol.symbol) {
+        <li class="watchlist-item">
+          <div class="company-cell">
+            <span class="company-mark" aria-hidden="true">
+              {{ item.symbol.symbol.slice(0, 1) }}
+            </span>
+            <div class="company-identity">
+              <a class="ticker" [routerLink]="['/symbols', item.symbol.symbol]">
+                {{ item.symbol.symbol }}
+              </a>
+              <p class="company-caption">
+                {{ item.symbol.name }}
+              </p>
+            </div>
+          </div>
+          <div class="status-cell">
+            @if (pending[item.symbol.symbol] === 'syncing') {
+              <span class="chip syncing" role="status">
+                Syncing prices…
+              </span>
+            } @else {
+              <app-freshness [freshness]="item.freshness" />
+            }
+            @if (item.lastSync?.status === 'FAILED' && pending[item.symbol.symbol] !== 'syncing') {
+              <small class="text-error">
+                Last sync failed
+              </small>
+            } @else if (item.freshness.sessionStatus === 'IN_PROGRESS') {
+              <small class="muted">
+                Today's session is still open
+              </small>
+            }
+          </div>
+          <div class="session-cell">
+            <span class="cell-label">
+              Latest session
+            </span>
+            <span>
+              {{ item.freshness.latestAvailableSession ? (item.freshness.latestAvailableSession | sessionDate) : 'No prices yet' }}
+            </span>
+            <small class="muted">
+              {{ item.symbol.exchange }} · USD
+            </small>
+          </div>
+          <div class="item-actions">
+            <a class="button" [routerLink]="['/symbols', item.symbol.symbol]" [attr.aria-label]="'Open ' + item.symbol.symbol + ' chart'">
+              Open chart
+            </a>
+            <button class="quiet" type="button" (click)="sync(item.symbol.symbol)" [disabled]="!!pending[item.symbol.symbol]" [attr.aria-label]="'Sync ' + item.symbol.symbol">
+              {{ pending[item.symbol.symbol] === 'syncing' ? 'Syncing…' : item.lastSync?.status === 'FAILED' ? 'Retry sync' : 'Sync data' }}
+            </button>
+          </div>
+          <details class="item-details">
+            <summary>
+              <span>
+                Notes &amp; options
+              </span>
+              @if (item.notes) {
+                <span class="note-preview">
+                  {{ item.notes }}
+                </span>
+              }
+              @if (notesDrafts[item.symbol.symbol] !== item.notes) {
+                <span class="unsaved-label">
+                  Unsaved changes
+                </span>
+              }
+            </summary>
+            <div class="item-details-content">
+              <form class="notes-form" (ngSubmit)="save(item)">
+                <label [for]="'notes-' + item.symbol.symbol">
+                  Notes for {{ item.symbol.symbol }}
+                </label>
+                <textarea [id]="'notes-' + item.symbol.symbol" [name]="'notes-' + item.symbol.symbol" [(ngModel)]="notesDrafts[item.symbol.symbol]" maxlength="2000" rows="2" placeholder="What are you watching for?"></textarea>
+                <div class="notes-form-footer">
+                  <span class="muted">
+                    Private to your workspace
+                  </span>
+                  <button type="submit" [disabled]="!!pending[item.symbol.symbol] || notesDrafts[item.symbol.symbol] === item.notes">
+                    {{ pending[item.symbol.symbol] === 'saving' ? 'Saving…' : 'Save notes' }}
+                  </button>
+                </div>
+              </form>
+              <div class="remove-section">
+                @if (confirming === item.symbol.symbol) {
+                  <p>
+                    Remove {{ item.symbol.symbol }} from your watchlist? Its price history will be kept.
+                  </p>
+                  <div class="actions">
+                    <button class="danger-button" type="button" (click)="remove(item.symbol.symbol)" [disabled]="!!pending[item.symbol.symbol]">
+                      {{ pending[item.symbol.symbol] === 'removing' ? 'Removing…' : 'Confirm removal' }}
+                    </button>
+                    <button class="quiet" type="button" (click)="confirming = null">
+                      Keep symbol
+                    </button>
+                  </div>
+                } @else {
+                  <button class="quiet danger" type="button" (click)="confirming = item.symbol.symbol" [disabled]="!!pending[item.symbol.symbol]" [attr.aria-label]="'Remove ' + item.symbol.symbol">
+                    Remove from watchlist
+                  </button>
+                  <p class="muted">
+                    Your saved price history stays available.
+                  </p>
+                }
+              </div>
+            </div>
+          </details>
+          @if (rowErrors[item.symbol.symbol] || item.lastSync?.error) {
+            <div class="item-error" role="alert">
+              <p>
+                {{ rowErrors[item.symbol.symbol]?.message || item.lastSync?.error?.message }}
+              </p>
+              <button type="button" (click)="retry(item)" [disabled]="!!pending[item.symbol.symbol]">
+                {{ rowErrors[item.symbol.symbol]?.retry === 'save' ? 'Retry save' : rowErrors[item.symbol.symbol]?.retry === 'remove' ? 'Retry removal' : 'Retry sync' }}
+              </button>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  }
+</section>
+<p class="page-footnote">
+  ราคาทั้งหมดในหน้านี้เป็นข้อมูลจำลอง (Fixture data) ใช้ฝึกอ่านข้อมูล ไม่ใช้ประเมินตลาดจริง
+</p>
+<p class="page-footnote">
+  Daily sessions use New York market dates. A fresh sync can still show the previous session while the US market is open.
+</p>
+
+<dialog #symbolDialog class="symbol-dialog" aria-labelledby="picker-title" aria-describedby="picker-description" (keydown)="keepDialogFocus($event)">
+  <div class="dialog-heading">
+    <div>
+      <h2 id="picker-title">
+        Add a company
+      </h2>
+    </div>
+    <button class="quiet" type="button" (click)="closePicker()" aria-label="Close symbol picker">
+      Close
+    </button>
+  </div>
+  <p class="dialog-description" id="picker-description">
+    Find a company. Add it and we'll sync its daily prices for you.
+  </p>
+  <label class="search-field">
+    <span class="sr-only">
+      Search symbols
+    </span>
+    <input type="search" [formControl]="search" maxlength="40" placeholder="Search ticker or company" autofocus>
+  </label>
+  @if (addError) {
+    <div class="alert error" role="alert">
+      {{ addError }}
+    </div>
+  }
+  @if (searching) {
+    <p class="search-state" role="status">
+      Searching symbols…
+    </p>
+  } @else if (searchError) {
+    <div class="alert error" role="alert">
+      <span>
+        {{ searchError }}
+      </span>
+      <button type="button" (click)="retrySearch()">
+        Retry search
+      </button>
+    </div>
+  } @else {
+    <ul class="symbol-results" aria-label="Available companies">
+      @for (symbol of matches; track symbol.symbol) {
+        <li class="symbol-result">
+          <span class="company-mark" aria-hidden="true">
+            {{ symbol.symbol.slice(0, 1) }}
+          </span>
+          <div class="symbol-result-identity">
+            <strong>
+              {{ symbol.symbol }}
+            </strong>
+            <span>
+              {{ symbol.name }}
+            </span>
+            <small class="muted">
+              {{ symbol.exchange }}
+            </small>
+          </div>
+          <button type="button" (click)="add(symbol.symbol)" [disabled]="watched(symbol.symbol) || adding" [attr.aria-label]="'Add ' + symbol.symbol + ' and sync'">
+            {{ watched(symbol.symbol) ? 'Added' : pending[symbol.symbol] === 'adding' ? 'Adding…' : 'Add & sync' }}
+          </button>
+        </li>
+      } @empty {
+        <li class="search-state">
+          No matches. Try a ticker like AAPL or a company name.
+        </li>
+      }
+    </ul>
+  }
+  <div class="dialog-footer">
+    <span class="chip fixture">
+      Fixture data
+    </span>
+    <span>
+      Sample daily prices · NASDAQ &amp; NYSE
+    </span>
+  </div>
+</dialog>
