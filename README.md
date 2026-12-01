@@ -43,6 +43,32 @@ docker compose --env-file .env -f deploy/docker-compose.yml stop
 
 The development servers bind to loopback for single-user access. HTTP requests and WebSocket upgrades enforce local host and browser origin checks. Keep provider credentials in the ignored `.env` file or the API process environment.
 
+## Deploy to Vercel
+
+Import this repository as one Vercel project. Use the repository root as **Root Directory**, **Other** as the framework preset, and **Node.js 22.x**. The root `vercel.json` builds Angular and serves NestJS under `/api` on the same domain. The hosted app asks for the workspace key before opening any page or reading private data.
+
+Set these values in the project's **Environment Variables** for the target environment.
+
+| Variable | Value |
+| --- | --- |
+| `ENABLE_EXPERIMENTAL_COREPACK` | `1` to use the pnpm version pinned in `package.json` |
+| `TRADEPILOT_ORIGIN` | The exact HTTPS origin you will open in the browser, e.g. `https://tradepilot.example.com`, without a trailing slash |
+| `DATABASE_URL` | A hosted PostgreSQL connection string using TLS, with a direct connection or a session-mode pooler |
+| `INVESTMENT_ACCESS_KEY` | A dedicated hosted workspace key generated with `openssl rand -hex 32` |
+| `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, `ALPACA_DATA_FEED` | Optional for live trades. Use `iex` or `sip` as permitted by your Alpaca account |
+
+Use the configured domain to open the app. For Preview, use its own matching origin, database and workspace key. Keep secrets in Vercel's environment settings and your local secret store.
+
+Before the first deployment, install dependencies and run the database commands from the repository root with the **hosted** `DATABASE_URL` injected into your shell. Repeat the migration command when new migration files ship. The Vercel build does not apply database migrations.
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm db:migrate
+corepack pnpm db:seed
+```
+
+After deployment, open the configured domain, unlock the workspace and reload a direct link such as `/investing/research`. With Alpaca enabled, open a symbol to check the live trade stream. The client reconnects when a connection is interrupted or reaches the [Vercel Function duration limit](https://vercel.com/docs/functions/websockets#handle-disconnections-and-reconnects).
+
 ## Personal investing
 
 Open [การลงทุน / Personal investing](http://127.0.0.1:4200/investing) to explore seven documented SCBAM share classes, compare funds, screen an initial and monthly THB 500 budget, and simulate DCA. Fund NAV carries its observation date and source. The dashboard, saved risk assessment, fund watchlist, manual transaction ledger and price import use a local workspace key.

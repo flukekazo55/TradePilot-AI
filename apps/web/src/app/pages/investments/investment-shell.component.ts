@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import { InvestmentsApi } from '../../services/investments.service';
 import { errorMessage } from '../../services/api.service';
 import { InvestingUi } from './investing-ui';
@@ -86,7 +87,8 @@ export class InvestmentShellComponent implements OnInit {
           {{ ui.t('ปลดล็อกพื้นที่ส่วนตัว', 'Unlock your workspace') }}
         </h2>
         <p>
-          {{ ui.t('ใช้คีย์ INVESTMENT_ACCESS_KEY จากไฟล์ .env บนเครื่องนี้', 'Use INVESTMENT_ACCESS_KEY from the local .env file.') }}
+          {{ hosted ? ui.t('ใช้คีย์พื้นที่ส่วนตัวที่ตั้งไว้สำหรับเว็บไซต์นี้', 'Enter the workspace key configured for this deployment.')
+            : ui.t('ใช้คีย์ INVESTMENT_ACCESS_KEY จากไฟล์ .env บนเครื่องนี้', 'Use INVESTMENT_ACCESS_KEY from the local .env file.') }}
         </p>
         <form class="invest-actions" (ngSubmit)="unlock()">
           <label class="invest-grow">
@@ -107,6 +109,7 @@ export class InvestmentShellComponent implements OnInit {
   `,
 })
 export class InvestmentAccessComponent {
+  readonly hosted = environment.hosted;
   readonly api = inject(InvestmentsApi);
   readonly ui = inject(InvestingUi);
   private readonly destroy = inject(DestroyRef);

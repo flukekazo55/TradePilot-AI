@@ -49,20 +49,20 @@ class InvestmentsController {
 
   @Get('session')
   @ApiOperation({ summary: 'Check whether the private workspace is unlocked' })
-  session(@Req() request: Request) { return { unlocked: this.access.signedIn(request) }; }
+  async session(@Req() request: Request) { return { unlocked: await this.access.signedIn(request.headers) }; }
 
   @Post('session')
   @HttpCode(204)
   @ApiOperation({ summary: 'Unlock the local workspace with an HttpOnly session cookie' })
   unlock(@Body() input: UnlockDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
-    this.access.unlock(input.key, request, response);
+    return this.access.unlock(input.key, request, response);
   }
 
   @Delete('session')
   @HttpCode(204)
   @UseGuards(InvestmentAccessGuard)
   @ApiCookieAuth('investment')
-  lock(@Req() request: Request, @Res({ passthrough: true }) response: Response) { this.access.lock(request, response); }
+  lock(@Req() request: Request, @Res({ passthrough: true }) response: Response) { return this.access.lock(request, response); }
 }
 
 @ApiTags('investments')
@@ -124,6 +124,7 @@ class PersonalLedgerController {
 @Module({
   imports: [SymbolsModule],
   controllers: [InvestmentsController, PersonalLedgerController],
+  exports: [InvestmentAccess],
   providers: [ManualFundDataProvider, InvestmentsService, InvestmentAccess, ResearchStockPrices, InvestmentResearchService],
 })
 export class InvestmentsModule {}

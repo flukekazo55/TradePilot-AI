@@ -11,3 +11,10 @@ export function isLocalRequest(headers: IncomingHttpHeaders, port: number, requi
       && isLoopback(origin.hostname) && ['4200', String(port)].includes(origin.port);
   } catch { return false; }
 }
+
+export function isAppRequest(headers: IncomingHttpHeaders, port: number, requireOrigin = false, hostedOrigin?: string): boolean {
+  if (!hostedOrigin) return isLocalRequest(headers, port, requireOrigin);
+  if (!headers.host || headers['sec-fetch-site'] === 'cross-site') return false;
+  return headers.host.toLowerCase() === new URL(hostedOrigin).host &&
+    (headers.origin === hostedOrigin || (!requireOrigin && headers.origin === undefined));
+}

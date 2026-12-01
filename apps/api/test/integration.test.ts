@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import WebSocket from 'ws';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
@@ -46,7 +48,7 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       await migrate(db);
       await seed(db);
       await seed(db);
-      assert.equal((await db.query('SELECT * FROM schema_migrations')).rowCount, 5);
+      assert.equal((await db.query('SELECT * FROM schema_migrations')).rowCount, 6);
       assert.equal((await db.query('SELECT * FROM symbols')).rowCount, 15);
       await http.get('/api/health').expect(200, { status: 'ok', database: 'ready' });
     });
@@ -348,6 +350,67 @@ test('PostgreSQL migrations and real HTTP API', async t => {
         const after = await http.get('/api/learning/practice').expect(200);
         assert.deepEqual(after.body, before.body);
       } finally { await db.query('DROP TRIGGER reject_practice_fill ON learning_practice_trades; DROP FUNCTION reject_practice_fill()'); }
+    });
+
+    await t.test('hosted builds protect every API and share revocable sessions across instances', async () => {
+      const origin = 'https://tradepilot.example';
+      const host = new URL(origin).host;
+      const prefix = '/api/investments/session';
+      config.hostedOrigin = origin;
+      const first = await NestFactory.create(AppModule, { logger: false });
+      const second = await NestFactory.create(AppModule, { logger: false });
+      try {
+        configureApp(first);
+        configureApp(second);
+        await first.init();
+        await second.listen(0, '127.0.0.1');
+        const a = request(first.getHttpServer());
+        const b = request(second.getHttpServer());
+        await a.get(prefix).expect(403);
+        await a.get(prefix).set('Host', host).expect(200, { unlocked: false });
+        await a.get('/api/watchlist').set('Host', host).expect(401);
+        await a.get('/api/docs').set('Host', host).expect(401);
+        await a.get('/api/learning/practice').set('Host', host).expect(401);
+        await a.post(prefix).set('Host', host).send({ key: config.investmentAccessKey }).expect(403);
+        const response = await a.post(prefix).set({ Host: host, Origin: origin })
+          .send({ key: config.investmentAccessKey }).expect(204);
+        const setCookie = String(response.headers['set-cookie'][0]);
+        assert.match(setCookie, /Path=\/api;/);
+        assert.match(setCookie, /HttpOnly; Secure; SameSite=Strict/);
+        const cookie = setCookie.split(';')[0];
+        const headers = { Host: host, Origin: origin, Cookie: cookie };
+        await b.get(prefix).set(headers).expect(200, { unlocked: true });
+        await b.get('/api/watchlist').set(headers).expect('Cache-Control', 'private, no-store').expect(200);
+        await b.get('/api/investments/portfolio').set(headers).expect(200);
+        await b.put('/api/watchlist/KO').set({ Host: host, Cookie: cookie }).send({}).expect(403);
+        await b.get('/api/watchlist').set({ ...headers, Origin: 'https://untrusted.example' }).expect(403);
+
+        const port = (second.getHttpServer().address() as AddressInfo).port;
+        const wsUrl = `ws://127.0.0.1:${port}/api/live-prices?symbol=AAPL`;
+        await new Promise<void>((resolve, reject) => {
+          const socket = new WebSocket(wsUrl, { headers: { Host: host, Origin: origin }, handshakeTimeout: 3000 });
+          socket.on('error', error => {
+            try { assert.match(error.message, /401/); resolve(); } catch (failure) { reject(failure); }
+          });
+          socket.on('open', () => { socket.close(); reject(new Error('Unauthenticated upgrade was accepted')); });
+        });
+        await new Promise<void>((resolve, reject) => {
+          const socket = new WebSocket(wsUrl, { headers, handshakeTimeout: 3000 });
+          socket.on('error', reject);
+          socket.once('message', data => {
+            try { assert.equal(JSON.parse(data.toString()).status, 'DISABLED'); }
+            catch (error) { reject(error); }
+            socket.close();
+          });
+          socket.once('close', () => resolve());
+        });
+
+        await b.delete(prefix).set(headers).expect(204);
+        await a.get('/api/watchlist').set(headers).expect(401);
+      } finally {
+        await Promise.all([first.close(), second.close()]);
+        config.hostedOrigin = undefined;
+      }
     });
   } finally {
     await app.close();

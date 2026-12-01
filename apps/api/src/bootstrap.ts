@@ -5,7 +5,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { ApiException, ApiExceptionFilter } from './common/api-error';
 import { config } from './config';
 import { addResponseSchemas } from './openapi';
-import { isLocalRequest } from './common/local-request';
+import { isAppRequest } from './common/local-request';
+import { InvestmentAccess } from './modules/investments/investment-access';
 import { LivePricesGateway } from './modules/live-prices/live-prices.gateway';
 
 function validationMessages(errors: ValidationError[], prefix = ''): string[] {
@@ -33,11 +34,25 @@ export function configureApp(app: INestApplication): void {
     exceptionFactory: errors => new ApiException(400, 'VALIDATION_ERROR', validationMessages(errors).join('; ')),
   }));
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (!isLocalRequest(req.headers, config.port)) {
-      res.status(403).json({ code: 'VALIDATION_ERROR', message: 'This personal API only accepts local, same-site requests.' });
+    const hosted = config.hostedOrigin;
+    const requiresOrigin = !!hosted && !['GET', 'HEAD'].includes(req.method);
+    if (!isAppRequest(req.headers, config.port, requiresOrigin, hosted)) {
+      res.status(403).json({ code: 'VALIDATION_ERROR', message: 'This workspace requires a trusted same-origin request.' });
       return;
     }
-    next();
+    if (!hosted) { next(); return; }
+
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (req.path === '/api/investments/session' && ['GET', 'POST'].includes(req.method)) {
+      next();
+      return;
+    }
+    void app.get(InvestmentAccess).signedIn(req.headers).then(unlocked => {
+      if (unlocked) next();
+      else res.status(401).json({ code: 'VALIDATION_ERROR', message: 'Unlock the workspace first.' });
+    }, () => {
+      res.status(503).json({ code: 'DATABASE_UNAVAILABLE', message: 'The workspace is unavailable. Please try again.' });
+    });
   });
   let investmentWindow = 0;
   let investmentRequests = 0;
@@ -58,7 +73,7 @@ export function configureApp(app: INestApplication): void {
   });
   app.get(LivePricesGateway).attach(app.getHttpServer());
   const document = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle('TradePilot AI — Personal Edition')
-    .setDescription('Local stock research, sourced fund data, DCA projections and personal transaction ledger. Optional Alpaca trades stream on /api/live-prices?symbol=AAPL over WebSocket. Decimal OHLCV values are strings.').setVersion('0.2.0').addCookieAuth('tradepilot_investment', { type: 'apiKey' }, 'investment').build());
+    .setDescription('Local stock research, sourced fund data, DCA projections and personal transaction ledger. Optional Alpaca trades stream on /api/live-prices?symbol=AAPL over WebSocket. Decimal OHLCV values are strings.').setVersion('0.2.0').addCookieAuth(config.hostedOrigin ? 'tradepilot_hosted' : 'tradepilot_investment', { type: 'apiKey' }, 'investment').build());
   addResponseSchemas(document);
   SwaggerModule.setup('api/docs', app, document);
 }

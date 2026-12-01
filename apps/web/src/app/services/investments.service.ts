@@ -20,7 +20,7 @@ export class InvestmentsApi {
   session() {
     return this.http.get<{ unlocked: boolean }>(`${this.base}/session`).pipe(tap(result => {
       this.unlocked.set(result.unlocked);
-      if (!result.unlocked) this.clearPrivate();
+      if (!result.unlocked) this.clearSession();
     }));
   }
 
@@ -28,7 +28,7 @@ export class InvestmentsApi {
     return this.http.post<void>(`${this.base}/session`, { key }).pipe(tap(() => this.unlocked.set(true)));
   }
 
-  lock() { return this.privateRequest(this.http.delete<void>(`${this.base}/session`)).pipe(tap(() => this.clearPrivate())); }
+  lock() { return this.privateRequest(this.http.delete<void>(`${this.base}/session`)).pipe(tap(() => this.clearSession())); }
   assets() { return this.http.get<InvestmentAsset[]>(`${this.base}/assets`); }
   funds() { return this.http.get<FundOverview[]>(`${this.base}/funds`); }
   fund(code: string) { return this.http.get<FundDetails>(`${this.base}/funds/${encodeURIComponent(code)}`); }
@@ -72,11 +72,11 @@ export class InvestmentsApi {
 
   private privateRequest<T>(request: Observable<T>): Observable<T> {
     return request.pipe(catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && error.status === 401) this.clearPrivate();
+      if (error instanceof HttpErrorResponse && error.status === 401) this.clearSession();
       return throwError(() => error);
     }));
   }
-  private clearPrivate(): void {
+  clearSession(): void {
     this.unlocked.set(false);
     this.profile.set(null);
     this.watched.set([]);

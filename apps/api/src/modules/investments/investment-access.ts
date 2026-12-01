@@ -1,12 +1,12 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { IncomingHttpHeaders } from 'node:http';
 import type { Request, Response } from 'express';
 import { ApiException } from '../../common/api-error';
-import { isLocalRequest } from '../../common/local-request';
+import { isAppRequest } from '../../common/local-request';
 import { config } from '../../config';
+import { Database } from '../../persistence/database';
 
-const cookie = 'tradepilot_investment';
-const cookieOptions = { httpOnly: true, sameSite: 'strict', path: '/api/investments' } as const;
 const lifetime = 8 * 60 * 60 * 1000;
 
 function equal(a: string, b: string): boolean {
@@ -20,14 +20,22 @@ export class InvestmentAccess {
   private failures: number[] = [];
   private readonly sessions = new Map<string, number>();
 
-  signedIn(request: Request): boolean {
-    const token = this.token(request);
-    return !!token && (this.sessions.get(token) ?? 0) > Date.now();
+  constructor(private readonly db: Database) {}
+
+  async signedIn(headers: IncomingHttpHeaders): Promise<boolean> {
+    const token = this.token(headers);
+    if (!token) return false;
+    if (!config.hostedOrigin) return (this.sessions.get(token) ?? 0) > Date.now();
+    if (!config.investmentAccessKey) return false;
+    const result = await this.db.pool.query('SELECT 1 FROM hosted_workspace_sessions WHERE token_hash = $1 AND expires_at > now()', [this.hash(token)]);
+    return result.rowCount === 1;
   }
 
-  unlock(key: string, request: Request, response: Response): void {
-    if (!isLocalRequest(request.headers, config.port, true)) throw new ApiException(403, 'VALIDATION_ERROR', 'A local browser origin is required.');
-    if (!config.investmentAccessKey) throw new ApiException(503, 'VALIDATION_ERROR', 'Set INVESTMENT_ACCESS_KEY in .env and restart the API.');
+  async unlock(key: string, request: Request, response: Response): Promise<void> {
+    if (!isAppRequest(request.headers, config.port, true, config.hostedOrigin)) {
+      throw new ApiException(403, 'VALIDATION_ERROR', 'A trusted browser origin is required.');
+    }
+    if (!config.investmentAccessKey) throw new ApiException(503, 'VALIDATION_ERROR', 'Set INVESTMENT_ACCESS_KEY and restart the API.');
     const now = Date.now();
     this.failures = this.failures.filter(time => now - time < 60000);
     if (this.failures.length >= 5) throw new ApiException(429, 'VALIDATION_ERROR', 'Too many unlock attempts. Try again in one minute.', 60);
@@ -36,23 +44,46 @@ export class InvestmentAccess {
       throw new ApiException(401, 'VALIDATION_ERROR', 'The workspace key is incorrect.');
     }
     this.failures = [];
-    for (const [token, expiry] of this.sessions) {
-      if (expiry <= now || token === this.token(request)) this.sessions.delete(token);
-    }
-    if (this.sessions.size >= 8) this.sessions.delete(this.sessions.keys().next().value!);
+    const oldToken = this.token(request.headers);
     const token = randomBytes(32).toString('hex');
-    this.sessions.set(token, now + lifetime);
-    response.cookie(cookie, token, { ...cookieOptions, maxAge: lifetime });
+    if (config.hostedOrigin) {
+      // Use a shared store because Vercel can route the next request to a different instance.
+      await this.db.pool.query(`WITH removed AS (
+        DELETE FROM hosted_workspace_sessions WHERE expires_at <= now() OR token_hash = $1
+      ) INSERT INTO hosted_workspace_sessions (token_hash, expires_at) VALUES ($2, $3)`,
+      [oldToken ? this.hash(oldToken) : null, this.hash(token), new Date(now + lifetime)]);
+    } else {
+      for (const [existing, expiry] of this.sessions) {
+        if (expiry <= now || existing === oldToken) this.sessions.delete(existing);
+      }
+      if (this.sessions.size >= 8) this.sessions.delete(this.sessions.keys().next().value!);
+      this.sessions.set(token, now + lifetime);
+    }
+    response.cookie(this.cookieName, token, { ...this.cookieOptions, maxAge: lifetime });
   }
 
-  lock(request: Request, response: Response): void {
-    const token = this.token(request);
-    if (token) this.sessions.delete(token);
-    response.clearCookie(cookie, cookieOptions);
+  async lock(request: Request, response: Response): Promise<void> {
+    const token = this.token(request.headers);
+    if (token) {
+      if (config.hostedOrigin) {
+        await this.db.pool.query('DELETE FROM hosted_workspace_sessions WHERE token_hash = $1', [this.hash(token)]);
+      } else {
+        this.sessions.delete(token);
+      }
+    }
+    response.clearCookie(this.cookieName, this.cookieOptions);
   }
 
-  private token(request: Request): string | undefined {
-    const token = request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
+  private get cookieName(): string { return config.hostedOrigin ? 'tradepilot_hosted' : 'tradepilot_investment'; }
+  private get cookieOptions() {
+    return { httpOnly: true, sameSite: 'strict', secure: !!config.hostedOrigin, path: config.hostedOrigin ? '/api' : '/api/investments' } as const;
+  }
+  private hash(token: string): string {
+    return createHmac('sha256', config.investmentAccessKey!).update(token).digest('hex');
+  }
+  private token(headers: IncomingHttpHeaders): string | undefined {
+    const prefix = `${this.cookieName}=`;
+    const token = headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(prefix))?.slice(prefix.length);
     return token && /^[a-f0-9]{64}$/.test(token) ? token : undefined;
   }
 }
@@ -61,11 +92,11 @@ export class InvestmentAccess {
 export class InvestmentAccessGuard implements CanActivate {
   constructor(private readonly access: InvestmentAccess) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
-    if (!this.access.signedIn(request)) throw new ApiException(401, 'VALIDATION_ERROR', 'Unlock the personal investment workspace first.');
-    if (!['GET', 'HEAD'].includes(request.method) && !isLocalRequest(request.headers, config.port, true)) {
-      throw new ApiException(403, 'VALIDATION_ERROR', 'A local browser origin is required.');
+    if (!await this.access.signedIn(request.headers)) throw new ApiException(401, 'VALIDATION_ERROR', 'Unlock the personal investment workspace first.');
+    if (!['GET', 'HEAD'].includes(request.method) && !isAppRequest(request.headers, config.port, true, config.hostedOrigin)) {
+      throw new ApiException(403, 'VALIDATION_ERROR', 'A trusted browser origin is required.');
     }
     return true;
   }

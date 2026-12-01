@@ -3,19 +3,31 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { LivePriceFeed } from '@tradepilot/shared-types';
 
-let workspaceRoot = __dirname;
-while (!existsSync(resolve(workspaceRoot, 'pnpm-workspace.yaml'))) {
-  const parent = dirname(workspaceRoot);
-  if (parent === workspaceRoot) throw new Error('Cannot locate the TradePilot workspace');
-  workspaceRoot = parent;
+if (!process.env.TRADEPILOT_ORIGIN && process.env.VERCEL !== '1') {
+  let workspaceRoot = __dirname;
+  while (!existsSync(resolve(workspaceRoot, 'pnpm-workspace.yaml'))) {
+    const parent = dirname(workspaceRoot);
+    if (parent === workspaceRoot) throw new Error('Cannot locate the TradePilot workspace');
+    workspaceRoot = parent;
+  }
+  loadEnv({ path: resolve(workspaceRoot, '.env') });
 }
-loadEnv({ path: resolve(workspaceRoot, '.env') });
 
 const livePriceFeed = process.env.ALPACA_DATA_FEED || 'iex';
 if (livePriceFeed !== 'iex' && livePriceFeed !== 'sip') throw new Error('ALPACA_DATA_FEED must be iex or sip');
 
+const hostedOrigin = process.env.TRADEPILOT_ORIGIN || undefined;
+if (hostedOrigin) {
+  try {
+    if (new URL(hostedOrigin).origin !== hostedOrigin || !hostedOrigin.startsWith('https://')) throw new Error();
+  } catch {
+    throw new Error('TRADEPILOT_ORIGIN must be an HTTPS origin without a path or trailing slash');
+  }
+}
+
 export const config = {
   databaseUrl: process.env.DATABASE_URL,
+  hostedOrigin,
   investmentAccessKey: process.env.INVESTMENT_ACCESS_KEY || undefined,
   port: Number(process.env.API_PORT || 3000),
   provider: process.env.MARKET_DATA_PROVIDER || 'fixture',

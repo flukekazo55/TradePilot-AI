@@ -6,7 +6,8 @@ import { config } from '../config';
 export class Database implements OnApplicationShutdown {
   readonly pool = new Pool({
     connectionString: config.databaseUrl,
-    max: 6,
+    max: config.hostedOrigin ? 2 : 6,
+    idleTimeoutMillis: config.hostedOrigin ? 5000 : 10000,
     connectionTimeoutMillis: 3000,
     statement_timeout: 10000,
     idle_in_transaction_session_timeout: 15000,
