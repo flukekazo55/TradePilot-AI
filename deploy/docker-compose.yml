@@ -15,7 +15,9 @@ services:
         exec docker-entrypoint.sh mongod --replSet tradepilot --keyFile /data/configdb/tradepilot-key --bind_ip_all
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?Run corepack pnpm db:init first}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Run corepack pnpm db:init first}
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo-root-password
+    secrets:
+      - mongo-root-password
     ports:
       - "127.0.0.1:${MONGO_PORT:-27018}:27017"
     volumes:
@@ -26,7 +28,7 @@ services:
         - CMD-SHELL
         - >-
           mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME"
-          --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
+          --password "$$(cat "$$MONGO_INITDB_ROOT_PASSWORD_FILE")" --authenticationDatabase admin
           --eval 'try { rs.status(); } catch (error) {
           if (error.code !== 94) throw error;
           rs.initiate({_id:"tradepilot",members:[{_id:0,host:"localhost:27017"}]});
@@ -37,6 +39,9 @@ services:
       retries: 24
     cpus: ${MONGO_CPUS:-1}
     mem_limit: ${MONGO_MEMORY:-768m}
+secrets:
+  mongo-root-password:
+    environment: MONGO_PASSWORD
 volumes:
   mongo_data:
   mongo_config:
