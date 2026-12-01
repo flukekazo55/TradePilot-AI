@@ -5,7 +5,6 @@
   "buildCommand": "cd ../.. && corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/web build --configuration production,vercel",
   "outputDirectory": "dist/web/browser",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://BACKEND_DOMAIN/api/:path*" },
     { "source": "/((?!api(?:/|$)|.*\\.[^/]+$).*)", "destination": "/index.html" }
   ]
 }

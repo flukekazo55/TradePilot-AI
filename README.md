@@ -61,11 +61,11 @@ In each project's **Settings → Build and Deployment**, set the following value
 | Node.js Version | **22.x** | **22.x** |
 | Config | [`apps/web/vercel.json`](apps/web/vercel.json) | [`apps/api/vercel.json`](apps/api/vercel.json) |
 
-Replace `BACKEND_DOMAIN` in `apps/web/vercel.json` with the API project's production domain, such as `tradepilot-api.vercel.app`. Do not use a preview URL, because Deployment Protection rejects the proxied requests. Keep **Include files outside the root directory** enabled in both projects so the build can reach the workspace packages.
+Set `BACKEND_DOMAIN` in the web project's Environment Variables to the API project's production URL, such as `https://tradepilot-api.vercel.app`. [`apps/web/middleware.js`](apps/web/middleware.js) proxies `/api` there, so the backend URL stays out of the repository. Do not use a preview URL, because Deployment Protection rejects the proxied requests. Keep **Include files outside the root directory** enabled in both projects so the build can reach the workspace packages.
 
 The live-prices WebSocket may not pass through the web project's proxy. Daily data, research and the workspace still work without it.
 
-Set the variables below in the **API project's** Environment Variables for the target environment. The web project needs only `ENABLE_EXPERIMENTAL_COREPACK`.
+Set the variables below in the **API project's** Environment Variables for the target environment. The web project needs only `ENABLE_EXPERIMENTAL_COREPACK` and `BACKEND_DOMAIN`.
 
 | Variable | Value |
 | --- | --- |
