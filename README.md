@@ -50,7 +50,18 @@ The development servers bind to loopback for single-user access. HTTP requests a
 
 ## Deploy to Vercel
 
-Import this repository as one Vercel project. Use the repository root as **Root Directory**, **Other** as the framework preset, and **Node.js 22.x**. The root `vercel.json` builds Angular and serves NestJS under `/api` on the same domain. The hosted app asks for the workspace key before opening any page or reading private data.
+Import this repository as one Vercel project. The root `vercel.json` builds Angular and serves NestJS under `/api` on the same domain. The hosted app asks for the workspace key before opening any page or reading private data.
+
+In **Settings → Build and Deployment**, set the following values.
+
+| Setting | Value |
+| --- | --- |
+| Root Directory | Leave blank to use the repository root |
+| Framework Preset | **Other** |
+| Node.js Version | **22.x** |
+| Build Command, Install Command, Output Directory | Turn off dashboard overrides to use `vercel.json`. The output directory is `apps/web/dist/web/browser`. |
+
+If the build reports `STATIC_BUILD_NO_OUT_DIR` for `browser`, check **Root Directory** first. With `apps/api` selected, the workspace build can still compile both apps, and Vercel resolves the output directory from that subdirectory. Clear **Root Directory**, save the settings, and create a deployment from the latest commit on `main`.
 
 Set the backend and build settings below in the project's **Environment Variables** for the target environment. The deployed Angular frontend uses same-origin `/api` and needs zero environment variables.
 
