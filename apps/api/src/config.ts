@@ -3,20 +3,22 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { LivePriceFeed } from '@tradepilot/shared-types';
 
-if (!process.env.TRADEPILOT_ORIGIN && process.env.VERCEL !== '1') {
+function readBackendEnv(): NodeJS.ProcessEnv {
+  if (process.env.TRADEPILOT_ORIGIN || process.env.VERCEL === '1') return {};
   let workspaceRoot = __dirname;
   while (!existsSync(resolve(workspaceRoot, 'pnpm-workspace.yaml'))) {
     const parent = dirname(workspaceRoot);
     if (parent === workspaceRoot) throw new Error('Cannot locate the TradePilot workspace');
     workspaceRoot = parent;
   }
-  loadEnv({ path: resolve(workspaceRoot, '.env') });
+  return loadEnv({ path: resolve(workspaceRoot, 'apps/api/.env'), processEnv: {} }).parsed ?? {};
 }
 
-const livePriceFeed = process.env.ALPACA_DATA_FEED || 'iex';
+const env = { ...readBackendEnv(), ...process.env };
+const livePriceFeed = env.ALPACA_DATA_FEED || 'iex';
 if (livePriceFeed !== 'iex' && livePriceFeed !== 'sip') throw new Error('ALPACA_DATA_FEED must be iex or sip');
 
-const hostedOrigin = process.env.TRADEPILOT_ORIGIN || undefined;
+const hostedOrigin = env.TRADEPILOT_ORIGIN || undefined;
 if (hostedOrigin) {
   try {
     if (new URL(hostedOrigin).origin !== hostedOrigin || !hostedOrigin.startsWith('https://')) throw new Error();
@@ -26,17 +28,20 @@ if (hostedOrigin) {
 }
 
 export const config = {
-  databaseUrl: process.env.DATABASE_URL,
+  mongoUri: env.MONGODB_URI || undefined,
+  mongoDatabase: env.MONGODB_DATABASE || 'tradepilot',
+  testMongoUri: env.TEST_MONGODB_URI || undefined,
+  legacyPostgresUrl: env.LEGACY_POSTGRES_URL || undefined,
   hostedOrigin,
-  investmentAccessKey: process.env.INVESTMENT_ACCESS_KEY || undefined,
-  port: Number(process.env.API_PORT || 3000),
-  provider: process.env.MARKET_DATA_PROVIDER || 'fixture',
-  fixtureMode: process.env.FIXTURE_MODE || 'none',
-  fixtureNow: process.env.FIXTURE_NOW || undefined,
+  investmentAccessKey: env.INVESTMENT_ACCESS_KEY || undefined,
+  port: Number(env.API_PORT || 3000),
+  provider: env.MARKET_DATA_PROVIDER || 'fixture',
+  fixtureMode: env.FIXTURE_MODE || 'none',
+  fixtureNow: env.FIXTURE_NOW || undefined,
   livePrices: {
     feed: livePriceFeed as LivePriceFeed,
-    key: process.env.ALPACA_API_KEY_ID,
-    secret: process.env.ALPACA_API_SECRET_KEY,
+    key: env.ALPACA_API_KEY_ID,
+    secret: env.ALPACA_API_SECRET_KEY,
   },
 };
 

@@ -88,7 +88,7 @@ export class InvestmentShellComponent implements OnInit {
         </h2>
         <p>
           {{ hosted ? ui.t('ใช้คีย์พื้นที่ส่วนตัวที่ตั้งไว้สำหรับเว็บไซต์นี้', 'Enter the workspace key configured for this deployment.')
-            : ui.t('ใช้คีย์ INVESTMENT_ACCESS_KEY จากไฟล์ .env บนเครื่องนี้', 'Use INVESTMENT_ACCESS_KEY from the local .env file.') }}
+            : ui.t('ใช้คีย์ INVESTMENT_ACCESS_KEY จากไฟล์ apps/api/.env บนเครื่องนี้', 'Use INVESTMENT_ACCESS_KEY from the local apps/api/.env file.') }}
         </p>
         <form class="invest-actions" (ngSubmit)="unlock()">
           <label class="invest-grow">

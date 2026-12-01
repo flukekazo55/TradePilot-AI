@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { FilingInput, MarketProxy, ResearchReport } from '@tradepilot/shared-types';
+import type { MarketProxy, ResearchReport } from '@tradepilot/shared-types';
 import { ApiException } from '../../common/api-error';
 import { Database } from '../../persistence/database';
+import type { FilingDocument } from '../../persistence/documents';
 import { bangkokDate } from './inputs';
 import { InvestmentsService } from './investments.service';
 import { appleFiling } from './research-filings';
@@ -52,12 +53,12 @@ export class InvestmentResearchService {
   }
 
   private async filing(code: string): Promise<ResearchFiling | null> {
-    const { rows } = await this.db.pool.query<FilingInput>(`SELECT code, period_end::text AS "periodEnd", filed_on::text AS "filedOn",
-      source_url AS "sourceUrl", statement_values AS "values" FROM investment_stock_filings WHERE code = $1
-      ORDER BY period_end DESC, filed_on DESC LIMIT 1`, [code]);
-    const manual = rows[0];
+    const row = await this.db.mongo.collection<FilingDocument>('investment_stock_filings')
+      .findOne({ code }, { sort: { periodEnd: -1, filedOn: -1 } });
+    if (!row) return code === appleFiling.code ? appleFiling : null;
+    const { _id, ...manual } = row;
     const seed = code === appleFiling.code ? appleFiling : null;
-    if (!manual || (seed && (manual.periodEnd < seed.periodEnd || (manual.periodEnd === seed.periodEnd && manual.filedOn < seed.filedOn)))) return seed;
+    if (seed && (manual.periodEnd < seed.periodEnd || (manual.periodEnd === seed.periodEnd && manual.filedOn < seed.filedOn))) return seed;
     return { ...manual, origin: 'MANUAL_IMPORT', sources: [manual.sourceUrl] };
   }
 }

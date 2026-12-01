@@ -2,7 +2,7 @@
 
 ## Architecture before the enhancement
 
-Angular 18 uses standalone components and the same-origin development proxy. NestJS 10 uses a loopback HTTP API, Swagger, PostgreSQL 16 and ordered SQL migrations. The symbol master, watchlist, synthetic daily bars, Alpaca trade stream and saved learning exercise already work independently. The starting code had no LLM provider, real historical stock-price series, holdings ledger, fund feed or bank integration. Compose runs PostgreSQL locally. The app servers remain separate development processes.
+Angular 18 uses standalone components and the same-origin development proxy. NestJS 10 uses a loopback HTTP API, Swagger, MongoDB and a versioned database setup. The symbol master, watchlist, synthetic daily bars, Alpaca trade stream and saved learning exercise already work independently. The starting code had no LLM provider, real historical stock-price series, holdings ledger, fund feed or bank integration. Compose runs a MongoDB replica set locally. The app servers remain separate development processes.
 
 ## Implementation plan
 
@@ -15,7 +15,7 @@ Angular 18 uses standalone components and the same-origin development proxy. Nes
 
 Open **การลงทุน** from the existing home page. Fund search, comparison and DCA projections are available immediately. Unlock the local workspace to save a risk assessment, watch funds, record completed transactions and maintain price observations. Use the Thai / English language control in the investment navigation.
 
-Existing installations can add the access key and apply the additive migration without replacing their PostgreSQL volume.
+Existing PostgreSQL installations can copy their records to MongoDB using the [workspace import](../README.md#move-an-existing-postgresql-workspace).
 
 ```sh
 node deploy/init-env.mjs --investment-access
@@ -24,7 +24,7 @@ corepack pnpm db:migrate
 CI=true corepack pnpm dev
 ```
 
-Open the ignored `.env` file locally to copy `INVESTMENT_ACCESS_KEY` to the unlock field. The key is independent of PostgreSQL and Alpaca. Switching between localhost, IPv4 and IPv6 creates separate browser sessions. Authenticated writes require a local Origin. The session cookie is HttpOnly and SameSite Strict, expires after eight hours and is revoked on lock or API restart. The server throttles unlock attempts and investment API traffic. Keep the developer servers on loopback. Private financial responses use `Cache-Control: no-store`. The PostgreSQL audit table records write types, counts and times. API logs omit credentials and record contents.
+Open `apps/api/.env` locally to copy `INVESTMENT_ACCESS_KEY` to the unlock field. The key is independent of database and Alpaca credentials. Switching between localhost, IPv4 and IPv6 creates separate browser sessions. Authenticated writes require a local Origin. The session cookie is HttpOnly and SameSite Strict, expires after eight hours and is revoked on lock or API restart. The server throttles unlock attempts and investment API traffic. Keep the developer servers on loopback. Private financial responses use `Cache-Control: no-store`. The MongoDB audit collection records write types, counts and times. API logs omit credentials and record contents.
 
 ## Sources and data maintenance
 
@@ -42,7 +42,7 @@ The catalog was checked on 2026-12-01 against October 2026 documents. The starti
 
 Management fees and total expenses are published annual percentages including VAT. Buy, redemption and transaction expenses are listed separately. Returns are the published share-class figures with lengths of one year and above annualized. Unknown values show as `N/A`. Source-linked overlap labels identify shared indices, master funds, holdings or categories where the documents support them. They do not measure the total percentage of shared holdings.
 
-`ManualFundDataProvider` reads the bundled snapshots and PostgreSQL imports. **Settings** accepts a single observation or a JSON array of up to 200 observations per request. Use a positive decimal string and the observation date in Bangkok. For US equities and ETFs, enter an observed market price in USD. Enter USD/THB as baht per dollar. Provide an HTTPS URL on an approved financial domain. The server validates and stores the URL without fetching it. Content imported by the user is identified separately from the bundled SCBAM snapshot. Re-importing the same code, day, value and URL is a no-op. A changed value or URL for an existing code and date updates the observation and creates an audit event.
+`ManualFundDataProvider` reads the bundled snapshots and MongoDB observations. **Settings** accepts a single observation or a JSON array of up to 200 observations per request. Use a positive decimal string and the observation date in Bangkok. For US equities and ETFs, enter an observed market price in USD. Enter USD/THB as baht per dollar. Provide an HTTPS URL on an approved financial domain. The server validates and stores the URL without fetching it. Content imported by the user is identified separately from the bundled SCBAM snapshot. Re-importing the same code, day, value and URL is a no-op. A changed value or URL for an existing code and date updates the observation and creates an audit event.
 
 ```json
 [
@@ -62,7 +62,7 @@ A price older than seven calendar days is labelled stale. No fixture or Alpaca t
 - **Risk** uses nine scored answers for up to 36 points. Monthly budget is independent of risk tolerance. TradePilot caps the score-derived tier for short horizons, limited financial capacity, lack of reserves, immediate liquidity needs or zero loss tolerance. The result is an internal screening profile. The 1–8 labels on funds are official SCBAM classifications.
 - **Screening** checks both initial and applicable subsequent minimums, the documented platform, risk cap and redemption settlement. Additional conservative rules apply to short horizons and capital-preservation objectives. The screen explains why a row is excluded. Stale or missing NAV is shown separately because minimum investment and price freshness answer different questions.
 - **DCA** converts the assumed annual gross return and fee into a monthly growth factor using `((1 + return) × (1 − fee))^(1/12)`. Month zero is the initial deposit. Recurring deposits enter at month end. The pessimistic and optimistic rates vary by five percentage points around the base, with a floor of −99%. Inflation-adjusted values use the annual inflation assumption compounded monthly.
-- **Portfolio** uses weighted-average cost, Decimal.js, PostgreSQL `NUMERIC(24,8)` and decimal strings at the API boundary. Use confirmed net cash amounts. Employer/bank/other external transfers are not executed by TradePilot. External buys add contributions and external redemptions or dividends count as payouts. Cash-funded trades affect tracked cash. Deposits and withdrawals affect both cash and contributions. Enter USD trade FX at the transaction date. Valuation uses recent dated position marks and FX. In the absence of either, aggregate valuation and unrealized P&L show `N/A`. Currency allocation reflects trading currency. It does not infer underlying exposure from the trading currency of a fund.
+- **Portfolio** uses weighted-average cost, Decimal.js, exact decimal strings in storage and at the API boundary. Use confirmed net cash amounts. Employer/bank/other external transfers are not executed by TradePilot. External buys add contributions and external redemptions or dividends count as payouts. Cash-funded trades affect tracked cash. Deposits and withdrawals affect both cash and contributions. Enter USD trade FX at the transaction date. Valuation uses recent dated position marks and FX. In the absence of either, aggregate valuation and unrealized P&L show `N/A`. Currency allocation reflects trading currency. It does not infer underlying exposure from the trading currency of a fund.
 - **Performance** uses dated end-of-day observations with an end-of-day cash-flow assumption. Flow-adjusted index and drawdown require a usable sequence of valuation dates. XIRR requires at least 30 days, an initial contribution, data for the final valuation, and an unambiguous sign pattern in the net flows. It returns `N/A` when these conditions are absent or the rate is outside the solver range.
 - **CSV** import uses the app's exported ten-column header and up to 200 data rows per batch. Dates and fields are validated server-side. Imports are atomic, and the canonical row is used to skip duplicate entries. Use a distinct reference for distinct fills with otherwise identical fields. Reference permits ASCII letters, digits, periods, underscores and hyphens and must begin with a letter or digit. Same-day records follow save order. For a ledger with more than 200 rows, copy sequential batches with the same header. Reference stores a personal transaction reference only.
 
@@ -87,7 +87,7 @@ Personal routes require the investment session. API errors use the existing `{ c
 
 ## Migration and remaining work
 
-Migration `004_personal_investing.sql` adds five tables with a price key per observation day and a duplicate fingerprint plus chronological index for transactions. It runs in the existing migration transaction with a checksum and touches neither the stock database tables nor the learning records. A failed migration rolls back automatically. For an application rollback, use the previous code and retain the additive tables so personal data can be recovered. To restore the database itself, use a pre-migration backup. Export ledger and observation data before any deliberate schema removal.
+The MongoDB setup creates a unique key for each price observation, a chronological ledger index and an expiration index for hosted sessions. The transaction fingerprint remains the duplicate key. Ledger validation, transaction writes and their audit event commit together.
 
 The fund screen and research reports use sourced, rule-based explanations. A future phase can use these structured reasons, typed facts, date fields and portfolio data for a schema-validated LLM, factsheet extraction, news and a journal. These features require additional provider and prompt-safety work. Automatic fund and FX synchronization, live historical stock prices and production deployment are also future work. Current NAV history depends on the snapshots and observations present locally. TradePilot remains a personal research and recording tool. All purchases, sales and money transfers take place outside it.
 
@@ -138,4 +138,4 @@ This small example contains only some of the accepted fields. All values must be
 | POST `/api/investments/research/filings` | Private sourced annual statement import |
 | POST `/api/investments/portfolio/rebalance` | Private fee- and reserve-aware allocation simulation |
 
-Migration `005_research_filings.sql` adds only the annual filing table. Real-time macro and sector-wide feeds, automated filing synchronization and LLM text generation remain outside this implementation. Alpaca history is optional and requires the configured account's feed entitlement.
+MongoDB indexes annual filings by symbol, period end and filing date. Real-time macro and sector-wide feeds, automated filing synchronization and LLM text generation remain outside this implementation. Alpaca history is optional and requires the configured account's feed entitlement.

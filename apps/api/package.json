@@ -8,6 +8,7 @@
     "start": "node dist/src/main.js",
     "db:migrate": "ts-node src/persistence/cli.ts migrate",
     "db:seed": "ts-node src/persistence/cli.ts seed",
+    "db:import:postgres": "ts-node src/persistence/legacy-cli.ts",
     "test": "tsc -p tsconfig.json && node --test dist/test/calendar.test.js dist/test/provider.test.js dist/test/practice.test.js dist/test/live-prices.test.js dist/test/investments.test.js dist/test/research.test.js",
     "test:integration": "tsc -p tsconfig.json && node --test dist/test/integration.test.js"
   },
@@ -21,6 +22,7 @@
     "class-validator": "0.14.1",
     "decimal.js": "10.4.3",
     "dotenv": "16.4.7",
+    "mongodb": "6.22.0",
     "pg": "8.13.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.1",

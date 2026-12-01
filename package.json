@@ -13,9 +13,10 @@
     "test:integration": "corepack pnpm --filter @tradepilot/shared-types build && corepack pnpm --filter @tradepilot/api test:integration",
     "test:e2e": "playwright test",
     "db:init": "node deploy/init-env.mjs",
-    "db:up": "docker compose --env-file .env -f deploy/docker-compose.yml up -d --wait",
+    "db:up": "docker compose --env-file apps/api/.env -f deploy/docker-compose.yml up -d --wait",
     "db:migrate": "corepack pnpm --filter @tradepilot/api db:migrate",
-    "db:seed": "corepack pnpm --filter @tradepilot/api db:seed"
+    "db:seed": "corepack pnpm --filter @tradepilot/api db:seed",
+    "db:import:postgres": "corepack pnpm --filter @tradepilot/api db:import:postgres"
   },
   "devDependencies": {
     "@playwright/test": "1.51.1",

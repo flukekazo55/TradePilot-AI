@@ -1,22 +1,42 @@
 name: tradepilot-ai
 services:
-  database:
-    image: postgres:16-alpine
+  mongo:
+    image: mongo:8.0
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -s /data/configdb/tradepilot-key ]; then
+          umask 077
+          openssl rand -base64 756 > /data/configdb/tradepilot-key.tmp
+          chown mongodb:mongodb /data/configdb/tradepilot-key.tmp
+          mv /data/configdb/tradepilot-key.tmp /data/configdb/tradepilot-key
+        fi
+        exec docker-entrypoint.sh mongod --replSet tradepilot --keyFile /data/configdb/tradepilot-key --bind_ip_all
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:?Run corepack pnpm db:init first}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local database password}
-      POSTGRES_DB: ${POSTGRES_DB:-tradepilot}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?Run corepack pnpm db:init first}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Run corepack pnpm db:init first}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-54329}:5432"
+      - "127.0.0.1:${MONGO_PORT:-27018}:27017"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./init-test-db.sql:/docker-entrypoint-initdb.d/01-test-db.sql:ro
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --username "$$MONGO_INITDB_ROOT_USERNAME"
+          --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin
+          --eval 'try { rs.status(); } catch (error) {
+          if (error.code !== 94) throw error;
+          rs.initiate({_id:"tradepilot",members:[{_id:0,host:"localhost:27017"}]});
+          }
+          quit(db.hello().isWritablePrimary && db.hello().setName === "tradepilot" ? 0 : 1);'
       interval: 3s
       timeout: 3s
-      retries: 20
-    cpus: ${POSTGRES_CPUS:-1}
-    mem_limit: ${POSTGRES_MEMORY:-512m}
+      retries: 24
+    cpus: ${MONGO_CPUS:-1}
+    mem_limit: ${MONGO_MEMORY:-768m}
 volumes:
-  postgres_data:
+  mongo_data:
+  mongo_config:

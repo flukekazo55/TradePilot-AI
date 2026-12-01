@@ -25,7 +25,7 @@ The first price is $100 and the second is $95, deliberately showing a loss rathe
 | GET | `/api/learning/practice` | Consistent account/history snapshot, available actions and observed prices |
 | POST | `/api/learning/practice/actions` | Body: `{ "action": "BUY", "expectedRevision": 0 }`; actions are `BUY`, `SELL`, `NEXT_DAY`, `RESET` |
 
-`002_learning_practice.sql` adds a dedicated single-user account and lesson trade table; it does not modify watchlist or market-data rows. Cash, entry prices and realized P&L use PostgreSQL `NUMERIC`; API decimals are strings. Calculations use `decimal.js` on the server. The frontend formats values without duplicating financial calculations.
+MongoDB stores the single-user practice account and its 20 latest fills in one document. Each action updates the balance and trade history together using the expected revision. The server uses Decimal.js and returns decimal strings to the frontend.
 
 An action locks the account row, checks the expected revision, updates the balance and records the fill in one transaction. A stale request receives `409 PRACTICE_STATE_CHANGED`; the UI requires a reload before another action. A failed fill insert rolls back the balance update. GET uses a read-only repeatable-read transaction so account and recent trades share one snapshot.
 
@@ -34,9 +34,9 @@ Reset requires an explicit UI confirmation, increments the revision, restores th
 ## Verification
 
 - Unit tests cover initial state/provenance, cash-to-holding exchange, unrealized versus realized loss, accumulated exact results, unavailable actions, and reset revision behavior.
-- Real PostgreSQL/HTTP tests cover migrations, DTO boundaries, saved state across GETs, competing requests with the same revision, reset isolation, and rollback when fill insertion fails.
+- Real MongoDB/HTTP tests cover setup, DTO boundaries, saved state across GETs, competing requests with the same revision, reset isolation, and preservation of balances and history when a write is rejected.
 - Browser tests cover the full Thai learning flow on desktop/mobile, retained state after refresh, real-market limitation copy, the reflection question, stale revision recovery, reset confirmation, API failure without fabricated balances, manual lesson selection during a delayed load, and a 320px viewport.
-- Browser tests use their own test database schemas. The local development server can remain open while tests use IPv6 loopback.
+- Browser tests use their own generated MongoDB databases. The local development server can remain open while tests use IPv6 loopback.
 
 ## Educational sources
 

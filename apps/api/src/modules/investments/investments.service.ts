@@ -1,10 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import type { PoolClient } from 'pg';
+import { isDeepStrictEqual } from 'node:util';
+import Decimal from 'decimal.js';
+import type { ClientSession } from 'mongodb';
 import type { FilingInput, FundDetails, InvestmentAsset, InvestmentTransaction, RiskAnswers, TransactionInput } from '@tradepilot/shared-types';
 import { ApiException } from '../../common/api-error';
 import { SymbolsRepository } from '../symbols/symbols.repository';
 import { Database } from '../../persistence/database';
+import type { FilingDocument, FundWatchDocument, ProfileDocument, SequenceDocument, SymbolDocument, TransactionDocument } from '../../persistence/documents';
 import { USD_THB, scbamFunds, usEtfs, validateObservation } from './fund-catalog';
 import type { ManualObservation } from './fund-catalog';
 import { assessRisk } from './investment-calculations';
@@ -14,10 +17,6 @@ import { summarizePortfolio, validateLedger } from './portfolio';
 import { validateFiling } from './research-filings';
 import { researchRisk } from './research-metrics';
 import { weeklyCloses } from './research-prices';
-
-const selectTrades = `SELECT id::text, occurred_on::text AS date, kind AS type, asset, currency, platform, amount::text,
-  units::text, thb_per_usd::text AS fx, funding, reference, recorded_at AS "recordedAt"
-  FROM investment_transactions ORDER BY occurred_on, investment_transactions.id`;
 
 @Injectable()
 export class InvestmentsService {
@@ -41,31 +40,31 @@ export class InvestmentsService {
   }
 
   async watchlist(): Promise<string[]> {
-    const result = await this.db.pool.query<{ code: string }>('SELECT code FROM investment_fund_watchlist ORDER BY code');
-    return result.rows.map(row => row.code);
+    const rows = await this.db.mongo.collection<FundWatchDocument>('investment_fund_watchlist').find().sort({ _id: 1 }).toArray();
+    return rows.map(row => row._id);
   }
 
   async setWatched(code: string, watched: boolean): Promise<string[]> {
     if (!scbamFunds.some(fund => fund.code === code)) return invalid('Choose a fund from the catalog.');
-    await this.write(watched ? 'FUND_WATCHED' : 'FUND_UNWATCHED', async client => {
-      const query = watched
-        ? 'INSERT INTO investment_fund_watchlist (code) VALUES ($1) ON CONFLICT DO NOTHING'
-        : 'DELETE FROM investment_fund_watchlist WHERE code = $1';
-      return (await client.query(query, [code])).rowCount ?? 0;
+    const collection = this.db.mongo.collection<FundWatchDocument>('investment_fund_watchlist');
+    await this.write(watched ? 'FUND_WATCHED' : 'FUND_UNWATCHED', async session => {
+      if (!watched) return (await collection.deleteOne({ _id: code }, { session })).deletedCount;
+      const result = await collection.updateOne({ _id: code }, { $setOnInsert: { _id: code } }, { upsert: true, session });
+      return result.upsertedCount;
     });
     return this.watchlist();
   }
 
   async profile() {
-    const { rows } = await this.db.pool.query<{ answers: RiskAnswers }>('SELECT answers FROM investor_profile WHERE singleton');
-    return rows.length ? assessRisk(rows[0].answers) : null;
+    const row = await this.db.mongo.collection<ProfileDocument>('investor_profile').findOne({ _id: 'workspace' });
+    return row ? assessRisk(row.answers) : null;
   }
 
   async saveProfile(answers: RiskAnswers) {
     const assessment = assessRisk(answers);
-    await this.write('RISK_PROFILE_SAVED', async client => {
-      await client.query(`INSERT INTO investor_profile (answers) VALUES ($1)
-        ON CONFLICT (singleton) DO UPDATE SET answers = EXCLUDED.answers, updated_at = now()`, [assessment.answers]);
+    await this.write('RISK_PROFILE_SAVED', async session => {
+      await this.db.mongo.collection<ProfileDocument>('investor_profile').updateOne(
+        { _id: 'workspace' }, { $set: { answers: assessment.answers } }, { upsert: true, session });
       return 1;
     });
     return assessment;
@@ -87,20 +86,22 @@ export class InvestmentsService {
   async importFiling(input: FilingInput): Promise<{ changed: number }> {
     await this.symbols.get(input.code);
     const filing = validateFiling(input);
-    const changed = await this.write('STOCK_FILING_IMPORTED', async client => {
-      const result = await client.query(`INSERT INTO investment_stock_filings (code, period_end, filed_on, source_url, statement_values)
-        VALUES ($1, $2, $3, $4, $5)
-        ON CONFLICT (code, period_end, filed_on) DO UPDATE SET source_url = EXCLUDED.source_url, statement_values = EXCLUDED.statement_values
-        WHERE (investment_stock_filings.source_url, investment_stock_filings.statement_values)
-          IS DISTINCT FROM (EXCLUDED.source_url, EXCLUDED.statement_values)`,
-      [filing.code, filing.periodEnd, filing.filedOn, filing.sourceUrl, filing.values]);
-      return result.rowCount ?? 0;
+    const changed = await this.write('STOCK_FILING_IMPORTED', async session => {
+      const collection = this.db.mongo.collection<FilingDocument>('investment_stock_filings');
+      const { code, periodEnd, filedOn } = filing;
+      const key = { code, periodEnd, filedOn };
+      const previous = await collection.findOne(key, { session });
+      if (previous?.sourceUrl === filing.sourceUrl && isDeepStrictEqual(previous.values, filing.values)) return 0;
+      await collection.updateOne(key, { $set: filing }, { session, upsert: true });
+      return 1;
     });
     return { changed };
   }
 
-  async transactions(): Promise<InvestmentTransaction[]> {
-    return (await this.db.pool.query<InvestmentTransaction>(selectTrades)).rows;
+  async transactions(session?: ClientSession): Promise<InvestmentTransaction[]> {
+    const rows = await this.db.mongo.collection<TransactionDocument>('investment_transactions').find({}, { session })
+      .sort({ date: 1, sequence: 1 }).toArray();
+    return rows.map(({ _id, sequence: _sequence, ...trade }) => trade);
   }
 
   async portfolio() {
@@ -109,10 +110,9 @@ export class InvestmentsService {
     // Retain valuation support for a previously tracked US equity if it is deactivated in the explorer.
     for (const row of rows) {
       if (row.asset && !byCode.has(row.asset)) {
-        const { rows: stored } = await this.db.pool.query<{ name: string; exchange: 'NASDAQ' | 'NYSE' }>(
-          'SELECT name, exchange FROM symbols WHERE ticker = $1', [row.asset]);
-        byCode.set(row.asset, { code: row.asset, name: stored[0]?.name ?? row.asset, nameEn: stored[0]?.name ?? row.asset,
-          type: 'US_STOCK', category: 'STOCK', market: stored[0]?.exchange ?? 'NYSE', currency: row.currency, exposure: [row.asset] });
+        const stored = await this.db.mongo.collection<SymbolDocument>('symbols').findOne({ _id: row.asset });
+        byCode.set(row.asset, { code: row.asset, name: stored?.name ?? row.asset, nameEn: stored?.name ?? row.asset,
+          type: 'US_STOCK', category: 'STOCK', market: stored?.exchange ?? 'NYSE', currency: row.currency, exposure: [row.asset] });
       }
     }
     const codes = new Set(rows.flatMap(row => row.asset ? [row.asset] : []));
@@ -147,36 +147,41 @@ export class InvestmentsService {
         amount: unsigned(row.amount, 'Amount').toString(), units: row.units == null ? null : unsigned(row.units, 'Units').toString(),
         fx: row.fx == null ? null : unsigned(row.fx, 'FX rate').toString(), funding: row.funding, reference: row.reference ?? '' };
     });
-    const inserted = await this.write('TRANSACTIONS_RECORDED', async client => {
-      await client.query('SELECT pg_advisory_xact_lock(19840218)');
-      let count = 0;
-      for (const row of rows) {
+    const inserted = await this.write('TRANSACTIONS_RECORDED', async session => {
+      const reservation = await this.db.mongo.collection<SequenceDocument>('sequences').findOneAndUpdate(
+        { _id: 'ledger' }, { $inc: { next: rows.length } }, { session, returnDocument: 'before' });
+      if (!reservation) throw new Error('Ledger sequence is missing. Run db:migrate.');
+      const collection = this.db.mongo.collection<TransactionDocument>('investment_transactions');
+      const recordedAt = new Date().toISOString();
+      const result = await collection.bulkWrite(rows.map((row, offset) => {
         const fingerprint = createHash('sha256').update(JSON.stringify(row)).digest('hex');
-        const result = await client.query(`INSERT INTO investment_transactions
-          (fingerprint, occurred_on, kind, asset, currency, platform, amount, units, thb_per_usd, funding, reference)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (fingerprint) DO NOTHING`,
-        [fingerprint, row.date, row.type, row.asset, row.currency, row.platform, row.amount, row.units, row.fx, row.funding, row.reference]);
-        count += result.rowCount ?? 0;
-      }
-      const trades = await client.query<InvestmentTransaction>(selectTrades);
-      validateLedger(trades.rows);
-      return count;
+        const sequence = reservation.next + offset;
+        const trade = {
+          ...row, sequence, id: String(sequence), recordedAt,
+          amount: new Decimal(row.amount).toFixed(8),
+          units: row.units === null ? null : new Decimal(row.units).toFixed(8),
+          fx: row.fx === null ? null : new Decimal(row.fx).toFixed(8),
+        };
+        return { updateOne: { filter: { _id: fingerprint }, update: { $setOnInsert: trade }, upsert: true } };
+      }), { session });
+      validateLedger(await this.transactions(session));
+      return result.upsertedCount;
     });
     return { inserted, duplicates: input.length - inserted };
   }
 
-  private async write(event: string, operation: (client: PoolClient) => Promise<number>): Promise<number> {
-    const client = await this.db.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const count = await operation(client);
-      if (count) await client.query('INSERT INTO investment_audit (event, record_count) VALUES ($1, $2)', [event, count]);
-      await client.query('COMMIT');
-      if (count) this.logger.log({ event, count });
-      return count;
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally { client.release(); }
+  private async write(event: string, operation: (session: ClientSession) => Promise<number>): Promise<number> {
+    const count = await this.db.transaction(async session => {
+      // Serialize workspace writes so validation and duplicate detection see committed data.
+      const lock = await this.db.mongo.collection<SequenceDocument>('sequences').updateOne({ _id: 'ledger' }, { $inc: { revision: 1 } }, { session });
+      if (!lock.matchedCount) throw new Error('Investment sequence is missing. Run db:migrate.');
+      const changed = await operation(session);
+      if (changed) await this.db.mongo.collection('investment_audit').insertOne({
+        event, count: changed, occurredAt: new Date(),
+      }, { session });
+      return changed;
+    });
+    if (count) this.logger.log({ event, count });
+    return count;
   }
 }

@@ -6,8 +6,8 @@ import { configureApp } from './bootstrap';
 import { config } from './config';
 
 export async function createHostedServer(): Promise<Server> {
-  if (!config.hostedOrigin || !config.databaseUrl || !config.investmentAccessKey) {
-    throw new Error('Set TRADEPILOT_ORIGIN, DATABASE_URL and INVESTMENT_ACCESS_KEY for the hosted app.');
+  if (!config.hostedOrigin || !config.mongoUri || !config.investmentAccessKey) {
+    throw new Error('Set TRADEPILOT_ORIGIN, MONGODB_URI and INVESTMENT_ACCESS_KEY for the hosted app.');
   }
   const app = await NestFactory.create(AppModule, { abortOnError: false });
   configureApp(app);

@@ -1,35 +1,30 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import type { Pool } from 'pg';
+import type { Db } from 'mongodb';
+import { STARTING_CASH } from '../modules/learning/practice.engine';
+import type { PracticeDocument, SequenceDocument, SymbolDocument } from './documents';
 
-export async function migrate(pool: Pool, directory = resolve(process.cwd(), 'migrations')): Promise<void> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(19840217)');
-    await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations
-      (name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
-    const files = (await readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
-    for (const file of files) {
-      const sql = await readFile(resolve(directory, file), 'utf8');
-      const checksum = createHash('sha256').update(sql).digest('hex');
-      const existing = await client.query<{ checksum: string }>('SELECT checksum FROM schema_migrations WHERE name = $1', [file]);
-      if (existing.rows[0]) {
-        if (existing.rows[0].checksum !== checksum) throw new Error(`Applied migration changed: ${file}`);
-        continue;
-      }
-      await client.query(sql);
-      await client.query('INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)', [file, checksum]);
-    }
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally { client.release(); }
+export const mongoSchemaVersion = 1;
+
+export async function migrate(db: Db): Promise<void> {
+  await db.collection('ohlcv_bars').createIndex({ symbol: 1, timeframe: 1, provider: 1, feed: 1, adjustment: 1, sessionDate: 1 }, { unique: true });
+  await db.collection('market_data_sync_runs').createIndex({ symbol: 1, timeframe: 1, provider: 1, feed: 1, adjustment: 1, startedAt: -1, _id: -1 });
+  await db.collection('market_data_sync_runs').createIndex({ symbol: 1, status: 1 });
+  await db.collection('market_data_sync_leases').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await db.collection('investment_prices').createIndex({ code: 1, date: 1 }, { unique: true });
+  await db.collection('investment_stock_filings').createIndex({ code: 1, periodEnd: -1, filedOn: -1 }, { unique: true });
+  await db.collection('investment_transactions').createIndex({ date: 1, sequence: 1 });
+  await db.collection('hosted_workspace_sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await db.collection<PracticeDocument>('learning_practice').updateOne({ _id: 'first-share-v1' }, {
+    $setOnInsert: { revision: 0, dayIndex: 0, cash: STARTING_CASH, entryPrice: null, realizedPnl: '0.00', trades: [] },
+  }, { upsert: true });
+  await db.collection<SequenceDocument>('sequences').updateOne({ _id: 'ledger' }, {
+    $setOnInsert: { next: 1, revision: 0 },
+  }, { upsert: true });
+  await db.collection<{ _id: string; version: number }>('schema_version').updateOne({ _id: 'workspace' }, {
+    $set: { version: mongoSchemaVersion },
+  }, { upsert: true });
 }
 
-export async function seed(pool: Pool): Promise<void> {
+export async function seed(db: Db): Promise<void> {
   const symbols = [
     ['AAPL', 'Apple Inc.', 'NASDAQ'], ['MSFT', 'Microsoft Corporation', 'NASDAQ'],
     ['NVDA', 'NVIDIA Corporation', 'NASDAQ'], ['AMZN', 'Amazon.com Inc.', 'NASDAQ'],
@@ -39,15 +34,9 @@ export async function seed(pool: Pool): Promise<void> {
     ['DIS', 'The Walt Disney Company', 'NYSE'], ['XOM', 'Exxon Mobil Corporation', 'NYSE'],
     ['F', 'Ford Motor Company', 'NYSE'], ['GM', 'General Motors Company', 'NASDAQ'],
     ['TM', 'Toyota Motor Corporation (ADR)', 'NYSE'],
-  ];
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    for (const [ticker, name, exchange] of symbols) {
-      await client.query(`INSERT INTO symbols (ticker, name, exchange) VALUES ($1, $2, $3)
-        ON CONFLICT (ticker) DO UPDATE SET name = EXCLUDED.name, exchange = EXCLUDED.exchange`, [ticker, name, exchange]);
-    }
-    await client.query('COMMIT');
-  } catch (error) { await client.query('ROLLBACK'); throw error; }
-  finally { client.release(); }
+  ] as const;
+  const collection = db.collection<SymbolDocument>('symbols');
+  await collection.bulkWrite(symbols.map(([ticker, name, exchange]) => ({ updateOne: {
+    filter: { _id: ticker }, update: { $set: { name, exchange }, $setOnInsert: { currency: 'USD', active: true } }, upsert: true,
+  } })));
 }

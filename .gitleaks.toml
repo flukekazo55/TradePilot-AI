@@ -16,6 +16,18 @@ regex = '''(?im)^[ \t]*POSTGRES_PASSWORD[ \t]*[:=][ \t]*["']?([^\s$#"']+)'''
 secretGroup = 1
 
 [[rules]]
+id = "tradepilot-mongo-url-password"
+description = "MongoDB connection URL with an embedded password"
+regex = '''(?i)mongodb(?:\+srv)?://[^\s:/@]+:([^\s/@"']+)@'''
+secretGroup = 1
+
+[[rules]]
+id = "tradepilot-mongo-password"
+description = "Literal MongoDB password in an environment assignment"
+regex = '''(?im)^[ \t]*MONGO_PASSWORD[ \t]*[:=][ \t]*["']?([^\s$#"']+)'''
+secretGroup = 1
+
+[[rules]]
 id = "tradepilot-investment-access-key"
 description = "Personal investment workspace access key"
 regex = '''(?im)^[ \t]*INVESTMENT_ACCESS_KEY[ \t]*=[ \t]*["']?([a-f0-9]{64})'''

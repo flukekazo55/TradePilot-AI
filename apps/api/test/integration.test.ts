@@ -5,7 +5,6 @@ import WebSocket from 'ws';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
-import { Pool } from 'pg';
 import request from 'supertest';
 import type { BarsResponse, FeaturedSymbol } from '@tradepilot/shared-types';
 import { AppModule } from '../src/app.module';
@@ -15,24 +14,20 @@ import { config } from '../src/config';
 import { FixtureMarketDataProvider, ProviderFailure } from '../src/modules/market-data/market-data.provider';
 import { MarketDataRepository } from '../src/modules/market-data/market-data.repository';
 import { Database } from '../src/persistence/database';
+import type { RunDocument, SymbolDocument, SyncLease } from '../src/persistence/documents';
 import { migrate, seed } from '../src/persistence/migrate';
+import { testDatabase } from './mongo-test-database';
 
-test('PostgreSQL migrations and real HTTP API', async t => {
-  const testUrl = process.env.TEST_DATABASE_URL;
-  assert.ok(testUrl, 'Set TEST_DATABASE_URL to a separate database ending in _test; see README');
-  const parsed = new URL(testUrl);
-  assert.ok(parsed.pathname.endsWith('_test'), 'Refusing to modify a database without the _test suffix');
-  assert.notEqual(parsed.pathname, config.databaseUrl ? new URL(config.databaseUrl).pathname : '', 'Test and app databases must differ');
-  const admin = new Pool({ connectionString: testUrl, connectionTimeoutMillis: 3000 });
-  const schema = `integration_${process.pid}_${Date.now()}`;
-  await admin.query(`CREATE SCHEMA ${schema}`);
-  parsed.searchParams.set('options', `-c search_path=${schema}`);
-  config.databaseUrl = parsed.toString();
+test('MongoDB initialization and real HTTP API', async t => {
+  const test = testDatabase();
+  config.mongoUri = test.uri;
+  config.mongoDatabase = test.name;
   config.investmentAccessKey = randomBytes(32).toString('hex');
   config.livePrices.key = undefined;
   config.livePrices.secret = undefined;
   const app = await NestFactory.create(AppModule, { logger: false });
-  const db = app.get(Database).pool;
+  const database = app.get(Database);
+  const db = database.mongo;
   const clock = app.get(Clock);
   clock.now = () => new Date('2026-11-19T22:00:00Z');
   const provider = app.get(FixtureMarketDataProvider);
@@ -48,8 +43,8 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       await migrate(db);
       await seed(db);
       await seed(db);
-      assert.equal((await db.query('SELECT * FROM schema_migrations')).rowCount, 6);
-      assert.equal((await db.query('SELECT * FROM symbols')).rowCount, 15);
+      assert.equal(await db.collection('schema_version').countDocuments(), 1);
+      assert.equal(await db.collection('symbols').countDocuments(), 15);
       await http.get('/api/health').expect(200, { status: 'ok', database: 'ready' });
     });
 
@@ -123,7 +118,7 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       assert.equal(updated.body.currentValueThb, '525.00');
       assert.equal(updated.body.profitThb, '25.00');
       assert.equal(updated.body.holdings[0].mark.origin, 'MANUAL_IMPORT');
-      assert.equal((await db.query('SELECT * FROM investment_audit')).rowCount, 4);
+      assert.equal(await db.collection('investment_audit').countDocuments(), 4);
       await http.delete(`${investment}/session`).set(headers).expect(204);
       await http.get(`${investment}/portfolio`).set(headers).expect(401);
     });
@@ -184,12 +179,12 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       assert.equal(featured.find(item => item.symbol === 'GM')?.exchange, 'NASDAQ');
       assert.equal(featured.find(item => item.symbol === 'F')?.exchange, 'NYSE');
       assert.match(featured.find(item => item.symbol === 'TM')!.familiarFor, /ADR/);
-      await db.query("UPDATE symbols SET active = FALSE WHERE ticker = 'AMD'");
+      await db.collection<SymbolDocument>('symbols').updateOne({ _id: 'AMD' }, { $set: { active: false } });
       try {
         const active = await http.get('/api/symbols/featured').expect(200);
         assert.equal(active.body.length, 7);
         assert.equal(active.body.some((item: FeaturedSymbol) => item.symbol === 'AMD'), false);
-      } finally { await db.query("UPDATE symbols SET active = TRUE WHERE ticker = 'AMD'"); }
+      } finally { await db.collection<SymbolDocument>('symbols').updateOne({ _id: 'AMD' }, { $set: { active: true } }); }
     });
 
     await t.test('new automotive symbols can be followed and synced without changing saved notes', async () => {
@@ -219,9 +214,9 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       const synced = await http.post('/api/market-data/AAPL/sync').send(range).expect(200);
       assert.ok(synced.body.run.barCount > 0);
       assert.equal(synced.body.run.status, 'SUCCEEDED');
-      const count = (await db.query('SELECT * FROM ohlcv_bars')).rowCount;
+      const count = await db.collection('ohlcv_bars').countDocuments();
       await http.post('/api/market-data/AAPL/sync').send(range).expect(200);
-      assert.equal((await db.query('SELECT * FROM ohlcv_bars')).rowCount, count);
+      assert.equal(await db.collection('ohlcv_bars').countDocuments(), count);
       const result = await http.get('/api/market-data/AAPL/bars').query(range).expect(200);
       const bars = result.body as BarsResponse;
       assert.equal(bars.freshness.status, 'FRESH');
@@ -233,15 +228,18 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       assert.deepEqual(bars.bars.map(bar => bar.sessionDate), bars.bars.map(bar => bar.sessionDate).sort());
     });
 
-    await t.test('database concurrency lock returns 409 across another connection', async () => {
-      const symbol = await db.query<{ id: number }>("SELECT id FROM symbols WHERE ticker = 'AAPL'");
-      const other = await db.connect();
+    await t.test('an active sync lease returns 409 across database clients', async () => {
+      const other = new Database(test.uri, test.name);
+      const lease = other.mongo.collection<SyncLease>('market_data_sync_leases');
       try {
-        await other.query('SELECT pg_advisory_lock(73182, $1)', [symbol.rows[0].id]);
+        await lease.insertOne({ _id: 'AAPL', owner: 'other-worker', expiresAt: new Date(Date.now() + 60000) });
         const result = await http.post('/api/market-data/AAPL/sync').send(range).expect(409);
         assert.equal(result.body.code, 'SYNC_IN_PROGRESS');
         assert.equal(result.headers['retry-after'], '2');
-      } finally { await other.query('SELECT pg_advisory_unlock(73182, $1)', [symbol.rows[0].id]); other.release(); }
+      } finally {
+        await lease.deleteOne({ _id: 'AAPL', owner: 'other-worker' });
+        await other.onApplicationShutdown();
+      }
     });
 
     await t.test('provider failure and invalid batch preserve bars and persist failure outside rollback', async () => {
@@ -275,12 +273,19 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       assert.equal(after.lastSync.status, 'FAILED');
     });
 
-    await t.test('abandoned sync runs recover after the connection lock disappears', async () => {
-      await db.query(`INSERT INTO market_data_sync_runs (symbol_id, timeframe, provider, feed, adjustment, from_date, to_date, status)
-        SELECT id, '1d', 'fixture', 'synthetic', 'unadjusted', $1, $2, 'RUNNING' FROM symbols WHERE ticker = 'AAPL'`, [range.from, range.to]);
+    await t.test('expired sync leases recover without committing writes from the old owner', async () => {
+      const repository = app.get(MarketDataRepository);
+      const owner = await repository.acquire('AAPL');
+      const series = provider.series;
+      await repository.start('AAPL', series, range, owner);
+      await db.collection<SyncLease>('market_data_sync_leases').updateOne({ _id: 'AAPL', owner }, { $set: { expiresAt: new Date(0) } });
+      await assert.rejects(repository.finish('AAPL', series, owner, [], clock.now(), null));
       await http.post('/api/market-data/AAPL/sync').send(range).expect(200);
-      assert.equal((await db.query("SELECT * FROM market_data_sync_runs WHERE status = 'RUNNING'")).rowCount, 0);
-      assert.ok((await db.query("SELECT * FROM market_data_sync_runs WHERE error_message LIKE 'Previous sync%'")).rowCount);
+      const runs = db.collection<RunDocument>('market_data_sync_runs');
+      assert.equal(await runs.countDocuments({ status: 'RUNNING' }), 0);
+      const abandoned = await runs.findOne({ _id: owner });
+      assert.equal(abandoned?.status, 'FAILED');
+      assert.match(abandoned?.error?.message ?? '', /^Previous sync/);
     });
 
     await t.test('declared data gaps are exposed; historic range does not change global freshness', async () => {
@@ -329,27 +334,41 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       assert.equal(sold.body.trades.length, 2);
       const restored = await http.get('/api/learning/practice').expect(200);
       assert.deepEqual(restored.body, sold.body);
-      const barCount = (await db.query('SELECT * FROM ohlcv_bars')).rowCount;
+      const barCount = await db.collection('ohlcv_bars').countDocuments();
       await http.put('/api/watchlist/KO').send({ notes: 'Keep this research' }).expect(200);
       const reset = await http.post('/api/learning/practice/actions').send({ action: 'RESET', expectedRevision: 3 }).expect(200);
       assert.equal(reset.body.account.equity, '1000.00');
       assert.equal(reset.body.scenario.day, 1);
       assert.deepEqual(reset.body.trades, []);
-      assert.equal((await db.query('SELECT * FROM ohlcv_bars')).rowCount, barCount);
+      assert.equal(await db.collection('ohlcv_bars').countDocuments(), barCount);
       const watchlist = await http.get('/api/watchlist').expect(200);
       assert.equal(watchlist.body[0].notes, 'Keep this research');
       await http.post('/api/learning/practice/actions').send({ action: 'BUY', expectedRevision: 0 }).expect(409);
     });
 
-    await t.test('a practice fill insert failure rolls back the cash update', async () => {
+    await t.test('a rejected practice document preserves both balances and trade history', async () => {
       const before = await http.get('/api/learning/practice').expect(200);
-      await db.query(`CREATE FUNCTION reject_practice_fill() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'simulated fill failure'; END $$;
-        CREATE TRIGGER reject_practice_fill BEFORE INSERT ON learning_practice_trades FOR EACH ROW EXECUTE FUNCTION reject_practice_fill()`);
+      await db.command({ collMod: 'learning_practice', validator: { 'trades.0': { $exists: false } } });
       try {
         await http.post('/api/learning/practice/actions').send({ action: 'BUY', expectedRevision: before.body.revision }).expect(500);
         const after = await http.get('/api/learning/practice').expect(200);
         assert.deepEqual(after.body, before.body);
-      } finally { await db.query('DROP TRIGGER reject_practice_fill ON learning_practice_trades; DROP FUNCTION reject_practice_fill()'); }
+      } finally { await db.command({ collMod: 'learning_practice', validator: {} }); }
+    });
+
+    await t.test('concurrent ledger sales cannot both spend the same holding', async () => {
+      const origin = 'http://127.0.0.1:4200';
+      const login = await http.post('/api/investments/session').set('Origin', origin).send({ key: config.investmentAccessKey }).expect(204);
+      const headers = { Origin: origin, Cookie: String(login.headers['set-cookie'][0]).split(';')[0] };
+      const { bangkokDate } = await import('../src/modules/investments/inputs');
+      const sell = { date: bangkokDate(), type: 'SELL', asset: 'SCBFP', currency: 'THB', platform: 'SCB_EASY',
+        amount: '320', units: '16', fx: null, funding: 'EXTERNAL' };
+      const results = await Promise.all(['sell-1', 'sell-2'].map(reference =>
+        http.post('/api/investments/transactions').set(headers).send({ ...sell, reference })));
+      assert.deepEqual(results.map(result => result.status).sort(), [201, 400]);
+      const portfolio = await http.get('/api/investments/portfolio').set(headers).expect(200);
+      assert.equal(Number(portfolio.body.holdings[0].units), 9);
+      assert.equal(portfolio.body.transactions.filter((trade: { type: string }) => trade.type === 'SELL').length, 1);
     });
 
     await t.test('hosted builds protect every API and share revocable sessions across instances', async () => {
@@ -413,8 +432,7 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       }
     });
   } finally {
-    await app.close();
-    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
-    await admin.end();
+    try { await db.dropDatabase(); }
+    finally { await app.close(); }
   }
 });

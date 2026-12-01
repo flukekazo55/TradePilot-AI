@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { FundOverview, PriceObservation } from '@tradepilot/shared-types';
-import type { PoolClient } from 'pg';
+import Decimal from 'decimal.js';
+import type { ClientSession } from 'mongodb';
 import { Database } from '../../persistence/database';
+import type { PriceDocument } from '../../persistence/documents';
 import { catalogSnapshots, scbamFunds, validateObservation } from './fund-catalog';
 import type { ManualObservation } from './fund-catalog';
 import { bangkokDate } from './inputs';
@@ -20,11 +22,10 @@ export class ManualFundDataProvider implements MutualFundDataProvider {
   constructor(private readonly db: Database) {}
 
   async prices(codes: string[]): Promise<AssetPrice[]> {
-    const { rows } = await this.db.pool.query<AssetPrice>(`SELECT code, observed_on::text AS date, price::text,
-      source_url AS "sourceUrl", updated_at AS "updatedAt", 'MANUAL_IMPORT' AS origin
-      FROM investment_prices WHERE code = ANY($1::text[])`, [codes]);
+    const rows = await this.db.mongo.collection<PriceDocument>('investment_prices').find({ code: { $in: codes } }).toArray();
     const unique = new Map<string, AssetPrice>();
-    for (const row of [...this.seed.filter(row => codes.includes(row.code)), ...rows]) unique.set(`${row.code}:${row.date}`, row);
+    for (const row of this.seed.filter(row => codes.includes(row.code))) unique.set(`${row.code}:${row.date}`, row);
+    for (const { _id, ...row } of rows) unique.set(`${row.code}:${row.date}`, { ...row, origin: 'MANUAL_IMPORT' });
     return [...unique.values()].sort((a, b) => a.date.localeCompare(b.date));
   }
 
@@ -38,15 +39,17 @@ export class ManualFundDataProvider implements MutualFundDataProvider {
     });
   }
 
-  async import(client: PoolClient, rows: ManualObservation[]): Promise<number> {
+  async import(session: ClientSession, rows: ManualObservation[]): Promise<number> {
     let changed = 0;
+    const collection = this.db.mongo.collection<PriceDocument>('investment_prices');
+    const updatedAt = new Date().toISOString();
     for (const row of rows) {
-      const result = await client.query(`INSERT INTO investment_prices (code, observed_on, price, source_url)
-        VALUES ($1, $2, $3, $4)
-        ON CONFLICT (code, observed_on) DO UPDATE SET price = EXCLUDED.price, source_url = EXCLUDED.source_url, updated_at = now()
-        WHERE (investment_prices.price, investment_prices.source_url) IS DISTINCT FROM (EXCLUDED.price, EXCLUDED.source_url)`,
-      [row.code, row.date, row.price, row.sourceUrl]);
-      changed += result.rowCount ?? 0;
+      const key = { code: row.code, date: row.date };
+      const price = new Decimal(row.price).toFixed(8);
+      const previous = await collection.findOne(key, { session });
+      if (previous?.price === price && previous.sourceUrl === row.sourceUrl) continue;
+      await collection.updateOne(key, { $set: { price, sourceUrl: row.sourceUrl, updatedAt } }, { session, upsert: true });
+      changed++;
     }
     return changed;
   }

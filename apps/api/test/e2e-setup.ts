@@ -1,28 +1,23 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
-import { Pool } from 'pg';
+import { Database } from '../src/persistence/database';
 import { migrate, seed } from '../src/persistence/migrate';
+import { config } from '../src/config';
 
-export default async function setup(): Promise<() => Promise<void>> {
-  const schema = process.env.E2E_SCHEMA;
-  const databaseUrl = process.env.E2E_DATABASE_URL;
-  assert.ok(schema && /^e2e_\d+_\d+$/.test(schema));
-  assert.ok(databaseUrl && new URL(databaseUrl).pathname.endsWith('_test'));
-  const adminUrl = new URL(databaseUrl);
-  adminUrl.searchParams.delete('options');
-  const admin = new Pool({ connectionString: adminUrl.toString() });
-  const pool = new Pool({ connectionString: databaseUrl });
+export default async function setup() {
+  const uri = config.testMongoUri;
+  const name = process.env.E2E_MONGODB_DATABASE;
+  assert.ok(uri && name && /^tradepilot_test_[0-9a-f]{24}$/.test(name) && name !== config.mongoDatabase);
+  const db = new Database(uri, name);
+  async function cleanup() {
+    try { await db.mongo.dropDatabase(); }
+    finally { await db.onApplicationShutdown(); }
+  }
   try {
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    await migrate(pool, resolve(__dirname, '../migrations'));
-    await seed(pool);
+    await migrate(db.mongo);
+    await seed(db.mongo);
   } catch (error) {
-    await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await admin.end();
+    await cleanup();
     throw error;
-  } finally { await pool.end(); }
-  return async () => {
-    await admin.query(`DROP SCHEMA ${schema} CASCADE`);
-    await admin.end();
-  };
+  }
+  return cleanup;
 }

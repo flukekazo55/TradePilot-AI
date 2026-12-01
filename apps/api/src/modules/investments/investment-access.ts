@@ -6,6 +6,7 @@ import { ApiException } from '../../common/api-error';
 import { isAppRequest } from '../../common/local-request';
 import { config } from '../../config';
 import { Database } from '../../persistence/database';
+import type { SessionDocument } from '../../persistence/documents';
 
 const lifetime = 8 * 60 * 60 * 1000;
 
@@ -22,13 +23,14 @@ export class InvestmentAccess {
 
   constructor(private readonly db: Database) {}
 
+  private get hostedSessions() { return this.db.mongo.collection<SessionDocument>('hosted_workspace_sessions'); }
+
   async signedIn(headers: IncomingHttpHeaders): Promise<boolean> {
     const token = this.token(headers);
     if (!token) return false;
     if (!config.hostedOrigin) return (this.sessions.get(token) ?? 0) > Date.now();
     if (!config.investmentAccessKey) return false;
-    const result = await this.db.pool.query('SELECT 1 FROM hosted_workspace_sessions WHERE token_hash = $1 AND expires_at > now()', [this.hash(token)]);
-    return result.rowCount === 1;
+    return !!await this.hostedSessions.findOne({ _id: this.hash(token), expiresAt: { $gt: new Date() } });
   }
 
   async unlock(key: string, request: Request, response: Response): Promise<void> {
@@ -48,10 +50,10 @@ export class InvestmentAccess {
     const token = randomBytes(32).toString('hex');
     if (config.hostedOrigin) {
       // Use a shared store because Vercel can route the next request to a different instance.
-      await this.db.pool.query(`WITH removed AS (
-        DELETE FROM hosted_workspace_sessions WHERE expires_at <= now() OR token_hash = $1
-      ) INSERT INTO hosted_workspace_sessions (token_hash, expires_at) VALUES ($2, $3)`,
-      [oldToken ? this.hash(oldToken) : null, this.hash(token), new Date(now + lifetime)]);
+      await this.db.transaction(async session => {
+        if (oldToken) await this.hostedSessions.deleteOne({ _id: this.hash(oldToken) }, { session });
+        await this.hostedSessions.insertOne({ _id: this.hash(token), expiresAt: new Date(now + lifetime) }, { session });
+      });
     } else {
       for (const [existing, expiry] of this.sessions) {
         if (expiry <= now || existing === oldToken) this.sessions.delete(existing);
@@ -66,7 +68,7 @@ export class InvestmentAccess {
     const token = this.token(request.headers);
     if (token) {
       if (config.hostedOrigin) {
-        await this.db.pool.query('DELETE FROM hosted_workspace_sessions WHERE token_hash = $1', [this.hash(token)]);
+        await this.hostedSessions.deleteOne({ _id: this.hash(token) });
       } else {
         this.sessions.delete(token);
       }
