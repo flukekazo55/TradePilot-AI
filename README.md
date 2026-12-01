@@ -50,25 +50,27 @@ The development servers bind to loopback for single-user access. HTTP requests a
 
 ## Deploy to Vercel
 
-Import this repository as one Vercel project. The root `vercel.json` builds Angular and serves NestJS under `/api` on the same domain. The hosted app asks for the workspace key before opening any page or reading private data.
+Deploy the repository as two Vercel projects. The web project serves Angular and proxies `/api` to the API project, so the browser stays on one origin and the workspace cookie and origin checks keep working. The hosted app asks for the workspace key before opening any page or reading private data.
 
-In **Settings → Build and Deployment**, set the following values.
+In each project's **Settings → Build and Deployment**, set the following values. Turn off the dashboard overrides for Build Command, Install Command and Output Directory so each project uses its own `vercel.json`.
 
-| Setting | Value |
-| --- | --- |
-| Root Directory | Leave blank to use the repository root |
-| Framework Preset | **Other** |
-| Node.js Version | **22.x** |
-| Build Command, Install Command, Output Directory | Turn off dashboard overrides to use `vercel.json`. The output directory is `apps/web/dist/web/browser`. |
+| Setting | Web project | API project |
+| --- | --- | --- |
+| Root Directory | `apps/web` | `apps/api` |
+| Framework Preset | **Other** | **Other** |
+| Node.js Version | **22.x** | **22.x** |
+| Config | [`apps/web/vercel.json`](apps/web/vercel.json) | [`apps/api/vercel.json`](apps/api/vercel.json) |
 
-If the build reports `STATIC_BUILD_NO_OUT_DIR` for `browser`, check **Root Directory** first. With `apps/api` selected, the workspace build can still compile both apps, and Vercel resolves the output directory from that subdirectory. Clear **Root Directory**, save the settings, and create a deployment from the latest commit on `main`.
+Replace `BACKEND_DOMAIN` in `apps/web/vercel.json` with the API project's production domain, such as `tradepilot-api.vercel.app`. Do not use a preview URL, because Deployment Protection rejects the proxied requests. Keep **Include files outside the root directory** enabled in both projects so the build can reach the workspace packages.
 
-Set the backend and build settings below in the project's **Environment Variables** for the target environment. The deployed Angular frontend uses same-origin `/api` and needs zero environment variables.
+The live-prices WebSocket may not pass through the web project's proxy. Daily data, research and the workspace still work without it.
+
+Set the variables below in the **API project's** Environment Variables for the target environment. The web project needs only `ENABLE_EXPERIMENTAL_COREPACK`.
 
 | Variable | Value |
 | --- | --- |
 | `ENABLE_EXPERIMENTAL_COREPACK` | `1` to use the pnpm version pinned in `package.json` |
-| `TRADEPILOT_ORIGIN` | The exact HTTPS origin you will open in the browser, e.g. `https://tradepilot.example.com`, without a trailing slash |
+| `TRADEPILOT_ORIGIN` | The web project's HTTPS origin that you open in the browser, e.g. `https://tradepilot.example.com`, without a trailing slash |
 | `MONGODB_URI` | The MongoDB Atlas connection string. The [Vercel Marketplace integration](https://vercel.com/marketplace/mongodbatlas/atlas) can populate this automatically. |
 | `MONGODB_DATABASE` | Optional database name. Defaults to `tradepilot`. |
 | `INVESTMENT_ACCESS_KEY` | A dedicated hosted workspace key generated with `openssl rand -hex 32` |

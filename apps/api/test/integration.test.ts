@@ -385,8 +385,11 @@ test('MongoDB initialization and real HTTP API', async t => {
         await second.listen(0, '127.0.0.1');
         const a = request(first.getHttpServer());
         const b = request(second.getHttpServer());
-        await a.get(prefix).expect(403);
+        await a.get(prefix).set({ Host: host, 'Sec-Fetch-Site': 'cross-site' }).expect(403);
         await a.get(prefix).set('Host', host).expect(200, { unlocked: false });
+        // The web project proxies /api, so the backend sees its own Host with the app Origin.
+        await a.post(prefix).set({ Host: 'tradepilot-api.example', Origin: 'https://untrusted.example' })
+          .send({ key: config.investmentAccessKey }).expect(403);
         await a.get('/api/watchlist').set('Host', host).expect(401);
         await a.get('/api/docs').set('Host', host).expect(401);
         await a.get('/api/learning/practice').set('Host', host).expect(401);

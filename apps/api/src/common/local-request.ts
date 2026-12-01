@@ -14,7 +14,7 @@ export function isLocalRequest(headers: IncomingHttpHeaders, port: number, requi
 
 export function isAppRequest(headers: IncomingHttpHeaders, port: number, requireOrigin = false, hostedOrigin?: string): boolean {
   if (!hostedOrigin) return isLocalRequest(headers, port, requireOrigin);
-  if (!headers.host || headers['sec-fetch-site'] === 'cross-site') return false;
-  return headers.host.toLowerCase() === new URL(hostedOrigin).host &&
-    (headers.origin === hostedOrigin || (!requireOrigin && headers.origin === undefined));
+  // Host is skipped: the frontend project proxies /api, so Host is the backend domain while Origin is the app.
+  if (headers['sec-fetch-site'] === 'cross-site') return false;
+  return headers.origin === hostedOrigin || (!requireOrigin && headers.origin === undefined);
 }
