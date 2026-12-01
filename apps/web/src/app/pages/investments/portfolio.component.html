@@ -1,0 +1,396 @@
+<div class="invest-heading">
+  <div>
+    <h2>
+      {{ dashboard ? ui.t('ภาพรวมการลงทุน', 'Investment dashboard') : ui.t('พอร์ตของฉัน', 'My portfolio') }}
+    </h2>
+    <p class="muted">
+      {{ dashboard ? ui.t('เริ่มจากงบ 500 บาท แล้วดูว่ากองทุนใดผ่านเงื่อนไขของคุณ', 'Start with a THB 500 budget and see which funds match your criteria.')
+        : ui.t('บันทึกรายการที่ทำสำเร็จแล้วใน SCB EASY หรือโบรกเกอร์ของคุณ', 'Record completed transactions from SCB EASY or your broker.') }}
+    </p>
+  </div>
+  @if (dashboard) {
+    <a routerLink="/investing/funds" class="button">
+      {{ ui.t('ค้นหากองทุน', 'Explore funds') }}
+    </a>
+  } @else {
+    <a class="invest-link" [href]="guide" target="_blank" rel="noopener noreferrer">
+      {{ ui.t('วิธีซื้อผ่าน SCB EASY', 'SCB EASY purchase guide') }}
+    </a>
+  }
+</div>
+@if (dashboard && !api.unlocked()) {
+  <div class="invest-cards">
+    <a routerLink="/investing/funds" class="invest-panel">
+      <h3>
+        {{ ui.t('เทียบกองทุนสำหรับงบ 500 บาท', 'Compare funds for THB 500') }}
+      </h3>
+      <p>{{ ui.t('ดูขั้นต่ำ ค่าธรรมเนียม และความเสี่ยงจาก Factsheet', 'Check factsheet minimums, costs and risk.') }}</p>
+    </a>
+    <a routerLink="/investing/dca" class="invest-panel">
+      <h3>
+        {{ ui.t('จำลองการลงทุนรายเดือน', 'Simulate monthly investing') }}
+      </h3>
+      <p>{{ ui.t('ปรับเงินลงทุน ผลตอบแทนสมมติ และค่าธรรมเนียม', 'Adjust contributions, assumed returns and fees.') }}</p>
+    </a>
+  </div>
+}
+<app-investment-access />
+@if (api.unlocked()) {
+  @if (error()) {
+    <div class="alert error" role="alert">
+      <p>{{ error() }}</p>
+      @if (!data()) {
+        <button type="button" (click)="load()">
+          {{ ui.t('ลองอีกครั้ง', 'Retry') }}
+        </button>
+      }
+    </div>
+  }
+  @if (notice()) {
+    <p role="status" class="notice has-message">{{ notice() }}</p>
+  }
+  @if (loading()) {
+    <p class="invest-skeleton" role="status">
+      {{ ui.t('กำลังโหลดพอร์ต…', 'Loading your portfolio…') }}
+    </p>
+  }
+  @if (data(); as portfolio) {
+    <section class="invest-panel" [attr.aria-label]="ui.t('สรุปพอร์ต', 'Portfolio summary')">
+      <dl class="invest-metrics">
+        <div>
+          <dt>{{ ui.t('มูลค่าพอร์ต', 'Portfolio value') }}</dt>
+          <dd>{{ ui.money(portfolio.currentValueThb) }}</dd>
+        </div>
+        <div>
+          <dt>{{ ui.t('เงินที่นำเข้าพอร์ตสะสม', 'Total contributions') }}</dt>
+          <dd>{{ ui.money(portfolio.totalContributedThb) }}</dd>
+        </div>
+        <div>
+          <dt>{{ ui.t('กำไร / ขาดทุนรวม', 'Total gain / loss') }}</dt>
+          <dd>{{ ui.pnl(portfolio.profitThb) }}</dd>
+        </div>
+        @if (dashboard) {
+          <div>
+            <dt>{{ ui.t('ระดับความเสี่ยงของฉัน', 'My investor risk profile') }}</dt>
+            <dd>
+              @if (api.profile(); as profile) {
+                {{ ui.profile(profile.profile) }}
+              } @else {
+                <a class="invest-link" routerLink="/investing/risk">{{ ui.t('ทำแบบประเมิน', 'Take assessment') }}</a>
+              }
+            </dd>
+          </div>
+        } @else {
+          <div>
+            <dt>{{ ui.t('กำไร / ขาดทุนที่เกิดขึ้นแล้ว', 'Realized gain / loss') }}</dt>
+            <dd>{{ ui.pnl(portfolio.realizedThb) }}</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('กำไร / ขาดทุนที่ยังไม่รับรู้', 'Unrealized gain / loss') }}</dt>
+            <dd>{{ ui.pnl(portfolio.unrealizedThb) }}</dd>
+          </div>
+          <div>
+            <dt>XIRR</dt>
+            <dd>{{ ui.percent(portfolio.xirrPercent) }}</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('ลดลงสูงสุดจากจุดสูงสุด', 'Maximum drawdown') }}</dt>
+            <dd>{{ ui.percent(portfolio.drawdownPercent) }}</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('เงินสด THB / USD', 'THB / USD cash') }}</dt>
+            <dd>{{ ui.money(portfolio.cash.THB) }} / {{ ui.money(portfolio.cash.USD, 'USD') }}</dd>
+          </div>
+        }
+        @if (!dashboard && portfolio.risk; as stats) {
+          <div>
+            <dt>{{ ui.t('ความผันผวนต่อปีจากข้อมูลรายสัปดาห์', 'Annualized volatility from weekly returns') }}</dt>
+            <dd>{{ ui.percent(stats.annualVolatility) }}</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('VaR 95% ต่อสัปดาห์', 'Weekly historical VaR 95%') }}</dt>
+            <dd>{{ ui.percent(stats.historicalVar95) }}</dd>
+          </div>
+        }
+      </dl>
+      <p class="muted">
+        {{ ui.t('ประเมิน ณ', 'Valuation as of') }} {{ portfolio.asOf }}
+        @if (portfolio.fx; as fx) {
+          · USD/THB {{ fx.price }} ({{ fx.date }})
+        }
+      </p>
+      @if (portfolio.currentValueThb === null) {
+        <p class="alert warning">
+          {{ ui.t('ราคาหรืออัตราแลกเปลี่ยนล่าสุดไม่ครบ ดูสถานะของแต่ละสินทรัพย์หรือเพิ่มข้อมูล', 'Recent prices or exchange rates are missing. Check holdings or add a sourced observation.') }}
+          <a class="invest-link" routerLink="/investing/settings">
+            {{ ui.t('เพิ่มข้อมูลราคา', 'Add price data') }}
+          </a>
+        </p>
+      }
+    </section>
+
+    @if (dashboard) {
+      <div class="invest-cards">
+        <section class="invest-panel">
+          <h3>{{ ui.t('เงินลงทุนเดือนนี้', 'Monthly contribution progress') }}</h3>
+          <p>
+            {{ ui.money(portfolio.monthlyContributedThb) }}
+            @if (monthBudget() > 0) {
+              / {{ ui.money(api.profile()?.answers?.monthly) }}
+            } @else {
+              · <a class="invest-link" routerLink="/investing/risk">{{ ui.t('ตั้งงบรายเดือน', 'Set a monthly budget') }}</a>
+            }
+          </p>
+          @if (monthBudget() > 0) {
+            <progress [value]="portfolio.monthlyContributedThb" [max]="monthBudget()"
+              [attr.aria-label]="ui.t('ความคืบหน้างบรายเดือน', 'Monthly budget progress')"></progress>
+          }
+        </section>
+        <section class="invest-panel">
+          <h3>{{ ui.t('กองทุนที่ติดตาม', 'Fund watchlist') }}</h3>
+          @for (fund of watched(); track fund.code) {
+            <p>{{ fund.code }} · NAV {{ ui.money(fund.nav?.price, 'THB', 8) }} · {{ ui.freshness(fund.navStatus) }}</p>
+          } @empty {
+            <p class="muted">{{ ui.t('ยังไม่มีกองทุนที่ติดตาม', 'No watched funds yet.') }}</p>
+          }
+          <a class="invest-link" routerLink="/investing/funds">{{ ui.t('ไปหน้ากองทุน', 'Explore funds') }}</a>
+        </section>
+      </div>
+    }
+
+    @if (portfolio.transactions.length === 0 && dashboard) {
+      <section class="invest-panel">
+        <h3>{{ ui.t('เริ่มติดตามพอร์ต', 'Start tracking your portfolio') }}</h3>
+        <p>{{ ui.t('เมื่อซื้อกองทุนหรือหุ้นแล้ว ให้บันทึกยอดเงินและจำนวนหน่วยจากรายการยืนยัน', 'After buying a fund or stock, record the confirmed amount and units.') }}</p>
+        <a class="button" routerLink="/investing/portfolio">{{ ui.t('บันทึกรายการ', 'Record transaction') }}</a>
+      </section>
+    }
+    @if (sharedExposure().length) {
+      <p class="alert warning">
+        {{ ui.t('พบการลงทุนที่อาจซ้ำกัน', 'Shared portfolio exposures') }} {{ sharedExposure().join(', ') }}
+      </p>
+    }
+    @if (portfolio.transactions.length > 0) {
+      <div class="invest-cards">
+        <section class="invest-panel">
+          <h3>{{ ui.t('สัดส่วนสินทรัพย์', 'Asset allocation') }}</h3>
+          @for (slice of allocation(); track slice.label) {
+            <div class="invest-meter">
+              <span>{{ slice.label }} · {{ slice.value.toFixed(1) }}%</span>
+              <meter min="0" max="100" [value]="slice.value" [attr.aria-label]="slice.label"></meter>
+            </div>
+          } @empty {
+            <p>N/A</p>
+          }
+          <p class="muted">
+            {{ ui.t('ตามสกุลซื้อขาย', 'By trading currency') }} THB {{ ui.money(portfolio.currencyValueThb.THB) }}
+            · USD {{ ui.money(portfolio.currencyValueThb.USD) }} ({{ ui.t('แปลงเป็นบาท', 'THB equivalent') }})
+          </p>
+        </section>
+        <section class="invest-panel">
+          <h3>{{ ui.t('มูลค่าพอร์ตตามเวลา', 'Portfolio value over time') }}</h3>
+          @if (points().length >= 2) {
+            <div class="invest-value-chart" aria-hidden="true">
+              @for (point of points(); track point.date) {
+                <span [class.missing]="point.valueThb === null" [style.height.%]="point.valueThb === null ? 3 : 4 + (96 * (+point.valueThb / maxPoint()))"
+                  [title]="point.date + ' · ' + ui.money(point.valueThb)"></span>
+              }
+            </div>
+            <details>
+              <summary>{{ ui.t('ข้อมูลในกราฟ', 'Chart data') }}</summary>
+              <div class="invest-scroll" tabindex="0" role="region" [attr.aria-label]="ui.t('ข้อมูลมูลค่าพอร์ต', 'Portfolio history table')">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{{ ui.t('วันที่', 'Date') }}</th>
+                      <th scope="col">{{ ui.t('มูลค่า', 'Value') }}</th>
+                      <th scope="col">{{ ui.t('เงินเข้าสุทธิ', 'Net contributions') }}</th>
+                      <th scope="col">{{ ui.t('ดัชนีผลตอบแทน', 'Performance index') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (point of portfolio.history; track point.date) {
+                      <tr>
+                        <th scope="row">{{ point.date }}</th>
+                        <td>{{ ui.money(point.valueThb) }}</td>
+                        <td>{{ ui.money(point.netContributionsThb) }}</td>
+                        <td>{{ point.performanceIndex ?? 'N/A' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          } @else {
+            <p class="muted">{{ ui.t('ต้องมีข้อมูลมูลค่าอย่างน้อย 2 วัน', 'Add valuations on at least two dates.') }}</p>
+          }
+        </section>
+      </div>
+    }
+
+    @if (!dashboard) {
+      @if (portfolio.holdings.length) {
+        <section class="invest-panel">
+          <h3>{{ ui.t('สินทรัพย์ที่ถืออยู่', 'Holdings') }}</h3>
+          <div class="invest-scroll" tabindex="0" role="region" [attr.aria-label]="ui.t('ตารางสินทรัพย์', 'Holdings table')">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{ ui.t('สินทรัพย์', 'Asset') }}</th>
+                  <th scope="col">{{ ui.t('จำนวนหน่วย', 'Units') }}</th>
+                  <th scope="col">{{ ui.t('ต้นทุนเฉลี่ย / หน่วย', 'Average cost / unit') }}</th>
+                  <th scope="col">{{ ui.t('ราคาที่ใช้ประเมิน', 'Valuation price') }}</th>
+                  <th scope="col">{{ ui.t('มูลค่า (บาท)', 'Value (THB)') }}</th>
+                  <th scope="col">{{ ui.t('กำไร / ขาดทุน', 'Gain / loss') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (holding of portfolio.holdings; track holding.asset.code) {
+                  <tr>
+                    <th scope="row">{{ holding.asset.code }}</th>
+                    <td>{{ holding.units }}</td>
+                    <td>{{ ui.money(holding.averageCost, holding.asset.currency, 8) }}</td>
+                    <td>
+                      {{ ui.money(holding.mark?.price, holding.asset.currency, 8) }} · {{ ui.freshness(holding.markStatus) }}
+                      @if (holding.mark; as mark) {
+                        <a class="invest-link" [href]="mark.sourceUrl" target="_blank" rel="noopener noreferrer">{{ mark.date }}</a>
+                      }
+                    </td>
+                    <td>{{ ui.money(holding.valueThb) }}</td>
+                    <td>{{ ui.pnl(holding.unrealizedThb) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
+
+      <app-rebalance [portfolio]="portfolio" />
+
+      <form class="invest-panel" (ngSubmit)="record()" #transaction="ngForm">
+        <h3>{{ ui.t('บันทึกรายการที่ทำแล้ว', 'Record completed transaction') }}</h3>
+        <p class="muted">
+          {{ ui.t('ใช้ยอดจ่ายหรือยอดรับสุทธิจากใบยืนยัน หากใช้ยอดสุทธิแล้วให้บันทึกเฉพาะค่าธรรมเนียมที่แยกเก็บ', 'Enter the confirmed net amount paid or received. Record a separate fee only if charged separately.') }}
+        </p>
+        <div class="invest-fields">
+          <label>
+            {{ ui.t('ประเภท', 'Transaction type') }}
+            <select name="type" [(ngModel)]="form.type" (ngModelChange)="selectAsset(needsAsset ? form.asset : null)">
+              @for (type of types; track type) {
+                <option [value]="type">{{ ui.transaction(type) }}</option>
+              }
+            </select>
+          </label>
+          <label>
+            {{ ui.t('วันที่รายการ', 'Transaction date') }}
+            <input name="date" type="date" [(ngModel)]="form.date" required>
+          </label>
+          @if (needsAsset) {
+            <label>
+              {{ ui.t('สินทรัพย์', 'Asset') }}
+              <select name="asset" [ngModel]="form.asset" (ngModelChange)="selectAsset($event)" required>
+                <option [ngValue]="null" disabled>{{ ui.t('เลือกสินทรัพย์', 'Select asset') }}</option>
+                @for (asset of assets(); track asset.code) {
+                  <option [ngValue]="asset.code">{{ asset.code }} · {{ ui.category(asset.category) }}</option>
+                }
+              </select>
+            </label>
+          }
+          <label>
+            {{ ui.t('สกุลเงิน', 'Currency') }}
+            <select name="currency" [(ngModel)]="form.currency" [disabled]="needsAsset">
+              <option value="THB">THB</option>
+              <option value="USD">USD</option>
+            </select>
+          </label>
+          <label>
+            {{ ui.t('ช่องทาง', 'Platform') }}
+            <select name="platform" [(ngModel)]="form.platform">
+              @for (platform of platforms; track platform) {
+                <option [value]="platform">{{ ui.platform(platform) }}</option>
+              }
+            </select>
+          </label>
+          <label>
+            {{ ui.t('ยอดเงินสุทธิ', 'Net amount') }} ({{ form.currency }})
+            <input name="amount" inputmode="decimal" maxlength="21" [(ngModel)]="form.amount" required>
+          </label>
+          @if (needsUnits) {
+            <label>
+              {{ ui.t('จำนวนหน่วย', 'Units') }}
+              <input name="units" inputmode="decimal" maxlength="21" [(ngModel)]="form.units" required>
+            </label>
+          }
+          @if (form.currency === 'USD') {
+            <label>
+              {{ ui.t('อัตราบาทต่อดอลลาร์ ณ วันรายการ', 'THB per USD on transaction date') }}
+              <input name="fx" inputmode="decimal" maxlength="21" [(ngModel)]="form.fx" required>
+            </label>
+          }
+          @if (!cashFlow) {
+            <label>
+              {{ ui.t('แหล่งเงิน', 'Funding') }}
+              <select name="funding" [(ngModel)]="form.funding">
+                <option value="EXTERNAL">{{ ui.t('ชำระหรือรับเงินจากบัญชีภายนอก', 'External account') }}</option>
+                <option value="CASH">{{ ui.t('ใช้ยอดเงินสดในพอร์ต', 'Tracked portfolio cash') }}</option>
+              </select>
+            </label>
+          }
+          <label>
+            {{ ui.t('เลขอ้างอิง (ถ้ามี)', 'Reference (optional)') }}
+            <input name="reference" maxlength="80" [(ngModel)]="form.reference">
+          </label>
+        </div>
+        <button type="submit" class="primary" [disabled]="transaction.invalid || pending()">
+          {{ ui.t('บันทึกรายการ', 'Save transaction') }}
+        </button>
+      </form>
+
+      <section class="invest-panel">
+        <div class="invest-heading">
+          <h3>{{ ui.t('ประวัติรายการ', 'Transaction history') }}</h3>
+          <div class="invest-actions">
+            <button type="button" (click)="exportCsv()">
+              {{ ui.t('ดาวน์โหลด CSV', 'Download CSV') }}
+            </button>
+            <label class="invest-inline-field">
+              {{ ui.t('นำเข้า CSV', 'Import CSV') }}
+              <input type="file" accept=".csv,text/csv" [disabled]="pending()" (change)="importCsv($event)">
+            </label>
+          </div>
+        </div>
+        @if (portfolio.transactions.length) {
+          <div class="invest-scroll" tabindex="0" role="region" [attr.aria-label]="ui.t('ตารางรายการ', 'Transactions table')">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{{ ui.t('วันที่', 'Date') }}</th>
+                  <th scope="col">{{ ui.t('รายการ', 'Type') }}</th>
+                  <th scope="col">{{ ui.t('สินทรัพย์', 'Asset') }}</th>
+                  <th scope="col">{{ ui.t('ช่องทาง', 'Platform') }}</th>
+                  <th scope="col">{{ ui.t('ยอดสุทธิ', 'Net amount') }}</th>
+                  <th scope="col">{{ ui.t('จำนวนหน่วย', 'Units') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of portfolio.transactions.slice().reverse(); track row.id) {
+                  <tr>
+                    <th scope="row">{{ row.date }}</th>
+                    <td>{{ ui.transaction(row.type) }}</td>
+                    <td>{{ row.asset ?? '—' }}</td>
+                    <td>{{ ui.platform(row.platform) }}</td>
+                    <td>{{ ui.money(row.amount, row.currency, 8) }}</td>
+                    <td>{{ row.units ?? '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="muted">{{ ui.t('ยังไม่มีรายการ ดาวน์โหลด CSV เพื่อใช้เป็นแม่แบบได้', 'No transactions recorded. Download the CSV for a template.') }}</p>
+        }
+      </section>
+    }
+  }
+}

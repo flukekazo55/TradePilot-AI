@@ -1,0 +1,163 @@
+<div class="invest-heading">
+  <div>
+    <h2>
+      {{ ui.t('วางแผนลงทุนรายเดือน (DCA)', 'DCA planner') }}
+    </h2>
+    <p class="muted">
+      {{ ui.t('ประมาณการจากสมมติฐาน เงินแต่ละงวดเข้าปลายเดือน และหักค่าธรรมเนียมต่อปี', 'Hypothetical projection with end-of-month contributions and an annual fee.') }}
+    </p>
+  </div>
+</div>
+<form class="invest-panel" (ngSubmit)="calculate()" #form="ngForm">
+  <div class="invest-fields">
+    <label>
+      {{ ui.t('เงินเริ่มต้น (บาท)', 'Initial contribution (THB)') }}
+      <input name="initial" inputmode="decimal" maxlength="21" [(ngModel)]="input.initial" required>
+    </label>
+    <label>
+      {{ ui.t('เงินรายเดือน (บาท)', 'Monthly contribution (THB)') }}
+      <input name="monthly" inputmode="decimal" maxlength="21" [(ngModel)]="input.monthly" required>
+    </label>
+    <label>
+      {{ ui.t('ระยะเวลา (ปี)', 'Years') }}
+      <input name="years" type="number" min="1" max="30" [(ngModel)]="input.years" required>
+    </label>
+    <label>
+      {{ ui.t('ผลตอบแทนสมมติต่อปี (%)', 'Assumed yearly return (%)') }}
+      <input name="return" inputmode="text" maxlength="9" [(ngModel)]="input.annualReturn" required>
+    </label>
+    <label>
+      {{ ui.t('ค่าธรรมเนียมต่อปี (%)', 'Annual fee (%)') }}
+      <input name="fee" inputmode="decimal" maxlength="12" [(ngModel)]="input.annualFee" required>
+    </label>
+    <label>
+      {{ ui.t('เงินเฟ้อต่อปี (%)', 'Annual inflation (%)') }}
+      <input name="inflation" inputmode="decimal" maxlength="12" [(ngModel)]="input.inflation" required>
+    </label>
+  </div>
+  <button type="submit" class="primary" [disabled]="form.invalid || loading()">
+    {{ ui.t('คำนวณ', 'Calculate') }}
+  </button>
+</form>
+@if (loading()) {
+  <p class="invest-skeleton" role="status">
+    {{ ui.t('กำลังคำนวณ…', 'Calculating…') }}
+  </p>
+}
+@if (error()) {
+  <p class="alert error" role="alert">
+    {{ error() }}
+  </p>
+}
+@if (projection(); as result) {
+  @if (final(); as last) {
+    <section class="invest-panel" aria-live="polite">
+      <h3>
+        {{ ui.t('ผลจำลองปลายแผน', 'End-of-plan projection') }}
+      </h3>
+      <dl class="invest-metrics">
+        <div>
+          <dt>{{ ui.t('เงินต้นรวม', 'Total contributions') }}</dt>
+          <dd>{{ ui.money(last.contributed) }}</dd>
+        </div>
+        <div>
+          <dt>{{ ui.t('มูลค่ากรณีฐาน', 'Base value') }}</dt>
+          <dd>{{ ui.money(last.base) }}</dd>
+        </div>
+        <div>
+          <dt>{{ ui.t('กำไร / ขาดทุนสมมติ', 'Hypothetical gain / loss') }}</dt>
+          <dd>{{ ui.pnl(result.profit) }}</dd>
+        </div>
+        <div>
+          <dt>{{ ui.t('กรณีฐานหลังปรับเงินเฟ้อ', 'Inflation-adjusted base value') }}</dt>
+          <dd>{{ ui.money(last.baseReal) }}</dd>
+        </div>
+      </dl>
+      <div class="invest-scenarios">
+        <div>
+          <span>{{ ui.t('กรณีแย่', 'Pessimistic') }} · {{ ui.percent(result.assumptions.pessimistic) }}</span>
+          <strong>{{ ui.money(last.pessimistic) }}</strong>
+        </div>
+        <div>
+          <span>{{ ui.t('กรณีฐาน', 'Base') }} · {{ ui.percent(result.assumptions.base) }}</span>
+          <strong>{{ ui.money(last.base) }}</strong>
+        </div>
+        <div>
+          <span>{{ ui.t('กรณีดี', 'Optimistic') }} · {{ ui.percent(result.assumptions.optimistic) }}</span>
+          <strong>{{ ui.money(last.optimistic) }}</strong>
+        </div>
+      </div>
+      <p class="muted">
+        {{ ui.t('กรณีแย่และกรณีดีเปลี่ยนสมมติฐานกรณีฐานประมาณ 5 จุดเปอร์เซ็นต์ ผลจริงเปลี่ยนแปลงและอาจขาดทุนได้', 'Scenarios vary the base assumption by about five percentage points. Actual returns can vary and may be negative.') }}
+      </p>
+    </section>
+  }
+  <section class="invest-panel">
+    <details open>
+      <summary>
+        {{ ui.t('ประมาณการรายปี', 'Annual projection') }}
+      </summary>
+      <div class="invest-scroll" tabindex="0" role="region" [attr.aria-label]="ui.t('ตารางประมาณการรายปี', 'Annual projection table')">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{ ui.t('ปี', 'Year') }}</th>
+              <th scope="col">{{ ui.t('เงินต้นรวม', 'Contributed') }}</th>
+              <th scope="col">{{ ui.t('กรณีแย่', 'Pessimistic') }}</th>
+              <th scope="col">{{ ui.t('กรณีฐาน', 'Base') }}</th>
+              <th scope="col">{{ ui.t('กรณีดี', 'Optimistic') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of annual(); track row.month) {
+              <tr>
+                <th scope="row">{{ row.month / 12 }}</th>
+                <td>{{ ui.money(row.contributed) }}</td>
+                <td>{{ ui.money(row.pessimistic) }}</td>
+                <td>{{ ui.money(row.base) }}</td>
+                <td>{{ ui.money(row.optimistic) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+    <details>
+      <summary>
+        {{ ui.t('ตารางลงทุนรายเดือน', 'Monthly schedule') }}
+      </summary>
+      <label class="invest-inline-field">
+        {{ ui.t('ปีที่เลือก', 'Selected year') }}
+        <select [(ngModel)]="selectedYear">
+          @for (year of years(); track year) {
+            <option [ngValue]="year">
+              {{ year }}
+            </option>
+          }
+        </select>
+      </label>
+      <div class="invest-scroll" tabindex="0" role="region" [attr.aria-label]="ui.t('ตารางลงทุนรายเดือน', 'Monthly contribution table')">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{{ ui.t('เดือนที่', 'Month') }}</th>
+              <th scope="col">{{ ui.t('เงินงวดนี้', 'Contribution') }}</th>
+              <th scope="col">{{ ui.t('เงินต้นรวม', 'Contributed') }}</th>
+              <th scope="col">{{ ui.t('มูลค่ากรณีฐาน', 'Base value') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of schedule; track row.month) {
+              <tr>
+                <th scope="row">{{ row.month }}</th>
+                <td>{{ ui.money(row.contribution) }}</td>
+                <td>{{ ui.money(row.contributed) }}</td>
+                <td>{{ ui.money(row.base) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+}

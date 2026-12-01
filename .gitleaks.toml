@@ -14,3 +14,9 @@ id = "tradepilot-postgres-password"
 description = "Literal PostgreSQL password in an environment assignment"
 regex = '''(?im)^[ \t]*POSTGRES_PASSWORD[ \t]*[:=][ \t]*["']?([^\s$#"']+)'''
 secretGroup = 1
+
+[[rules]]
+id = "tradepilot-investment-access-key"
+description = "Personal investment workspace access key"
+regex = '''(?im)^[ \t]*INVESTMENT_ACCESS_KEY[ \t]*=[ \t]*["']?([a-f0-9]{64})'''
+secretGroup = 1

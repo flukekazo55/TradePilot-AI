@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { NestFactory } from '@nestjs/core';
 import { Pool } from 'pg';
@@ -25,6 +26,9 @@ test('PostgreSQL migrations and real HTTP API', async t => {
   await admin.query(`CREATE SCHEMA ${schema}`);
   parsed.searchParams.set('options', `-c search_path=${schema}`);
   config.databaseUrl = parsed.toString();
+  config.investmentAccessKey = randomBytes(32).toString('hex');
+  config.livePrices.key = undefined;
+  config.livePrices.secret = undefined;
   const app = await NestFactory.create(AppModule, { logger: false });
   const db = app.get(Database).pool;
   const clock = app.get(Clock);
@@ -42,7 +46,7 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       await migrate(db);
       await seed(db);
       await seed(db);
-      assert.equal((await db.query('SELECT * FROM schema_migrations')).rowCount, 3);
+      assert.equal((await db.query('SELECT * FROM schema_migrations')).rowCount, 5);
       assert.equal((await db.query('SELECT * FROM symbols')).rowCount, 15);
       await http.get('/api/health').expect(200, { status: 'ok', database: 'ready' });
     });
@@ -66,6 +70,98 @@ test('PostgreSQL migrations and real HTTP API', async t => {
       assert.ok(openapi.body.paths['/api/market-data/{symbol}/sync']);
       assert.equal(openapi.body.components.schemas.DailyBar.properties.open.type, 'string');
       assert.equal(openapi.body.paths['/api/symbols/featured'].get.responses['200'].content['application/json'].schema.items.$ref, '#/components/schemas/FeaturedSymbol');
+    });
+
+    await t.test('fund evidence, cookie authorization, decimal portfolio and duplicate CSV imports', async () => {
+      const investment = '/api/investments';
+      const origin = 'http://127.0.0.1:4200';
+      const funds = await http.get(`${investment}/funds`).expect(200);
+      assert.equal(funds.body.length, 7);
+      const fund = await http.get(`${investment}/funds/SCBS%26P500E`).expect(200);
+      assert.deepEqual(fund.body.platforms, ['FUND_CLICK']);
+      assert.equal(fund.body.history[0].origin, 'SCBAM_SNAPSHOT');
+      await http.get(`${investment}/portfolio`).expect(401);
+      await http.get(`${investment}/profile`).expect(401);
+      await http.post(`${investment}/session`).send({ key: config.investmentAccessKey }).expect(403);
+      const session = await http.post(`${investment}/session`).set('Origin', origin).send({ key: config.investmentAccessKey }).expect(204);
+      const cookie = String(session.headers['set-cookie'][0]).split(';')[0];
+      assert.match(String(session.headers['set-cookie'][0]), /HttpOnly; SameSite=Strict/);
+      const headers = { Origin: origin, Cookie: cookie };
+      await http.get(`${investment}/session`).set(headers).expect(200, { unlocked: true });
+      await http.put(`${investment}/profile`).set(headers).send({ monthly: '500' }).expect(400);
+      await http.put(`${investment}/profile`).set(headers).send({ monthly: '500', experience: 0, emergency: 2, horizon: 5,
+        liquidity: 3, stability: 3, maxLoss: 1, reaction: 1, obligations: 3, objective: 'PRESERVE' }).expect(200);
+      await http.put(`${investment}/watchlist/SCBFP`).set(headers).send({}).expect(200, ['SCBFP']);
+
+      const { bangkokDate } = await import('../src/modules/investments/inputs');
+      const date = bangkokDate();
+      const buy = { date, type: 'BUY', asset: 'SCBFP', currency: 'THB', platform: 'SCB_EASY',
+        amount: '500.00', units: '25', fx: null, funding: 'EXTERNAL', reference: 'test-1' };
+      await http.post(`${investment}/transactions`).set('Cookie', cookie).send(buy).expect(403);
+      await http.post(`${investment}/transactions`).set(headers).send(buy).expect(201, { inserted: 1, duplicates: 0 });
+      await http.post(`${investment}/transactions`).set(headers).send({ ...buy, amount: '500', units: '25.00' })
+        .expect(201, { inserted: 0, duplicates: 1 });
+      const csv = await http.get(`${investment}/transactions/export`).set(headers).expect(200);
+      await http.post(`${investment}/transactions/import`).set(headers).send({ csv: csv.text })
+        .expect(201, { inserted: 0, duplicates: 1 });
+      const header = csv.text.split('\r\n')[0];
+      const invalidBatch = [header, `${date},BUY,SCBFP,THB,SCB_EASY,20,1,,EXTERNAL,test-2`,
+        `${date},SELL,SCBFP,THB,SCB_EASY,8000,400,,EXTERNAL,test-3`].join('\r\n');
+      await http.post(`${investment}/transactions/import`).set(headers).send({ csv: invalidBatch }).expect(400);
+      const old = await http.get(`${investment}/portfolio`).set(headers).expect(200);
+      assert.equal(old.body.currentValueThb, null);
+      assert.equal(old.body.transactions.length, 1);
+      await http.post(`${investment}/prices`).set(headers).send({
+        rows: [{ code: 'SCBFP', date, price: '-21', sourceUrl: 'https://www.scbam.com/fund?code=SCBFP' }],
+      }).expect(400);
+      const prices = { rows: [{ code: 'SCBFP', date, price: '21', sourceUrl: 'https://www.scbam.com/fund?code=SCBFP' }] };
+      await http.post(`${investment}/prices`).set(headers).send(prices).expect(201, { changed: 1 });
+      await http.post(`${investment}/prices`).set(headers).send(prices).expect(201, { changed: 0 });
+      const updated = await http.get(`${investment}/portfolio`).set(headers).expect(200);
+      assert.equal(updated.body.currentValueThb, '525.00');
+      assert.equal(updated.body.profitThb, '25.00');
+      assert.equal(updated.body.holdings[0].mark.origin, 'MANUAL_IMPORT');
+      assert.equal((await db.query('SELECT * FROM investment_audit')).rowCount, 4);
+      await http.delete(`${investment}/session`).set(headers).expect(204);
+      await http.get(`${investment}/portfolio`).set(headers).expect(401);
+    });
+
+    await t.test('sourced research and authenticated allocation planning', async () => {
+      const base = '/api/investments';
+      const origin = 'http://127.0.0.1:4200';
+      const stock = await http.get(`${base}/research/AAPL`).expect(200);
+      assert.equal(stock.body.prices.status, 'MISSING');
+      assert.equal(stock.body.conclusion.label, 'INSUFFICIENT');
+      assert.equal(stock.body.fundamentals.origin, 'SEC_SNAPSHOT');
+      assert.equal(stock.body.fundamentals.metrics.pe, null);
+      const fund = await http.get(`${base}/research/SCBS%26P500E`).expect(200);
+      assert.equal(fund.body.prices.source, 'FUND_NAV');
+      assert.equal(fund.body.technical, null);
+      assert.equal(fund.body.risk.frequency, 'WEEKLY');
+      assert.equal(fund.body.risk.annualVolatility, null);
+      const market = await http.get(`${base}/research/market`).expect(200);
+      assert.deepEqual(market.body.map((row: { code: string }) => row.code), ['IVV', 'XLK', 'XLY']);
+      await http.get(`${base}/research/UNKNOWN`).expect(404);
+      await http.post(`${base}/research/filings`).send({}).expect(401);
+      await http.post(`${base}/portfolio/rebalance`).send({}).expect(401);
+      const session = await http.post(`${base}/session`).set('Origin', origin).send({ key: config.investmentAccessKey }).expect(204);
+      const headers = { Origin: origin, Cookie: String(session.headers['set-cookie'][0]).split(';')[0] };
+      const before = await http.get(`${base}/portfolio`).set(headers).expect(200);
+      const proposal = await http.post(`${base}/portfolio/rebalance`).set(headers).send({
+        targets: [{ code: 'SCBFP', weight: '80' }, { code: 'CASH', weight: '20' }],
+        feePercent: '1', taxReserveThb: '5',
+      }).expect(200);
+      assert.equal(proposal.body.cashAfterCostsThb, '98.95');
+      const after = await http.get(`${base}/portfolio`).set(headers).expect(200);
+      assert.deepEqual(after.body, before.body);
+      const filing = { code: 'AAPL', periodEnd: '2026-09-26', filedOn: '2026-11-03',
+        sourceUrl: 'https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm',
+        values: { revenue: '478834', netIncome: '132175' } };
+      await http.post(`${base}/research/filings`).set(headers).send({ ...filing, values: { 'madeUp': '10' } }).expect(400);
+      await http.post(`${base}/research/filings`).set(headers).send(filing).expect(201, { changed: 1 });
+      await http.post(`${base}/research/filings`).set(headers).send(filing).expect(201, { changed: 0 });
+      const imported = await http.get(`${base}/research/AAPL`).expect(200);
+      assert.equal(imported.body.fundamentals.origin, 'MANUAL_IMPORT');
     });
 
     await t.test('featured companies are supported, active, sourced and grouped by interest', async () => {

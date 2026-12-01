@@ -9,6 +9,9 @@
     <p class="page-description">
       คัดบริษัท Tech และยานยนต์ให้เริ่มศึกษา เลือกสักบริษัทที่อยากรู้จัก แล้วเก็บไว้ในรายการติดตาม (Watchlist) ได้เลย
     </p>
+    <a class="button invest-entry" routerLink="/investing">
+      สำรวจกองทุนไทยด้วยงบ 500 บาท →
+    </a>
   </div>
   <figure class="discovery-art">
     <div class="market-scene" aria-hidden="true">
@@ -119,6 +122,9 @@
           </button>
           <a *ngIf="watched[item.symbol] && !pending[item.symbol]" class="discovery-text-link" [routerLink]="['/symbols', item.symbol]">
             ดูกราฟจำลอง →
+          </a>
+          <a *ngIf="!watched[item.symbol]" class="discovery-text-link" [routerLink]="['/symbols', item.symbol]">
+            ดูราคาหุ้น →
           </a>
         </div>
         <div class="discovery-source">

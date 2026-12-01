@@ -1,0 +1,299 @@
+<div class="invest-heading">
+  <div>
+    <h2>
+      {{ ui.t('วิเคราะห์การลงทุน', 'Investment research') }}
+    </h2>
+    <p class="muted">
+      {{ ui.t('ดูแนวโน้ม ราคา งบการเงิน และความเสี่ยง พร้อมวันที่และแหล่งข้อมูล', 'Review trends, filings and downside risk with dates and sources.') }}
+    </p>
+  </div>
+</div>
+
+<section class="invest-panel">
+  <div class="invest-actions">
+    <label class="invest-grow">
+      {{ ui.t('เลือกหุ้น ETF หรือกองทุน', 'Choose stock, ETF or fund') }}
+      <select [ngModel]="code" (ngModelChange)="load($event)" [disabled]="loading() || !assets().length">
+        @for (asset of assets(); track asset.code) {
+          <option [value]="asset.code">
+            {{ asset.code }} · {{ ui.t(asset.name, asset.nameEn) }}
+          </option>
+        }
+      </select>
+    </label>
+    <button type="button" [disabled]="loading()" (click)="assets().length ? load() : loadAssets()">
+      {{ ui.t('โหลดข้อมูลอีกครั้ง', 'Reload research') }}
+    </button>
+  </div>
+</section>
+@if (loading()) {
+  <p class="invest-skeleton" role="status">
+    {{ ui.t('กำลังตรวจสอบข้อมูล…', 'Loading evidence…') }}
+  </p>
+}
+@if (error()) {
+  <p class="alert error" role="alert">
+    {{ error() }}
+  </p>
+}
+@if (report(); as item) {
+  <section class="invest-panel" aria-live="polite">
+    <div class="invest-heading">
+      <h3>
+        {{ item.asset.code }} · {{ ui.t(item.asset.name, item.asset.nameEn) }}
+      </h3>
+      <span class="chip" [class.warning]="item.prices.status !== 'CURRENT'">
+        {{ priceStatus(item.prices) }}
+      </span>
+    </div>
+    <dl class="invest-metrics">
+      <div>
+        <dt>{{ item.fund ? 'NAV' : ui.t('ราคาปิดอ้างอิง', 'Reference close') }}</dt>
+        <dd>{{ ui.money(item.prices.latest, item.asset.currency, item.fund ? 8 : 2) }}</dd>
+      </div>
+      <div>
+        <dt>{{ ui.t('ข้อมูล ณ วันที่', 'Observation date') }}</dt>
+        <dd>{{ item.prices.asOf ?? 'N/A' }}</dd>
+      </div>
+      <div>
+        <dt>{{ ui.t('จำนวนข้อมูลต่อเนื่อง', 'Consecutive observations') }}</dt>
+        <dd>{{ item.prices.observations }} {{ item.fund ? ui.t('สัปดาห์', 'weeks') : ui.t('วันซื้อขาย', 'sessions') }}</dd>
+      </div>
+    </dl>
+    <p class="muted">
+      {{ source(item.prices) }}
+      @if (!item.fund) {
+        · {{ ui.t('รอบซื้อขายที่ปิดล่าสุด', 'Latest completed session') }} {{ item.prices.expectedThrough }}
+      }
+    </p>
+    @if (item.prices.feed === 'iex') {
+      <p class="muted">
+        {{ ui.t('IEX ครอบคลุมตลาดเดียว ราคาปิดอาจต่างจากข้อมูลรวมทั้งตลาด', 'IEX covers one exchange. Its closing prices can differ from the consolidated feed.') }}
+      </p>
+    }
+    @if (item.prices.status !== 'CURRENT') {
+      <p class="alert warning">
+        {{ ui.t('ข้อมูลราคาปัจจุบันยังไม่พร้อม ตรวจวันที่หรือเพิ่มข้อมูลจากแหล่งอ้างอิงในตั้งค่า', 'Current prices are unavailable. Check the date or import sourced history in Settings.') }}
+        @if (item.prices.alpaca === 'DISABLED') {
+          {{ ui.t('Alpaca ยังไม่ได้ตั้งค่า', 'Alpaca is disabled.') }}
+        } @else if (item.prices.alpaca === 'UNAVAILABLE') {
+          {{ ui.t('ดึงประวัติจาก Alpaca ไม่สำเร็จ', 'Alpaca history could not be loaded.') }}
+        }
+        <a class="invest-link" routerLink="/investing/settings">
+          {{ ui.t('ตั้งค่าข้อมูล', 'Price settings') }}
+        </a>
+      </p>
+    }
+    <div class="invest-actions">
+      @for (source of item.prices.sources; track source; let i = $index) {
+        <a class="invest-link" [href]="source" target="_blank" rel="noopener noreferrer">
+          {{ ui.t('แหล่งข้อมูลราคา', 'Price source') }} {{ i + 1 }}
+        </a>
+      }
+    </div>
+  </section>
+
+  @if (item.conclusion; as result) {
+    <section class="invest-panel">
+      <h3>
+        {{ conclusion(result.label) }}
+      </h3>
+      @if (result.score === null) {
+        <p class="muted">
+          {{ ui.t('ต้องมีราคาปิดถึงรอบล่าสุดอย่างน้อย 50 วันซื้อขายต่อเนื่อง และงบประจำปีที่มีตัวเลขกำไรกับกระแสเงินสด', 'Scoring requires 50 consecutive closes through the latest session and annual earnings and cash-flow data.') }}
+        </p>
+      } @else {
+        <p>
+          {{ ui.t('คะแนนหลักฐาน', 'Evidence score') }} {{ result.score }} {{ ui.t('จากช่วง −4 ถึง +4', 'on a scale of −4 to +4') }}
+        </p>
+        <ul>
+          @for (row of result.factors; track row.id) {
+            <li>
+              {{ factor(row.id) }} · {{ row.contribution > 0 ? '+' : '' }}{{ row.contribution }}
+            </li>
+          }
+        </ul>
+      }
+      <p class="muted">
+        {{ ui.t('คะแนนช่วยสรุปข้อมูลเพื่อศึกษา ความผันผวนและความเหมาะสมกับแผนลงทุนต้องพิจารณาแยกกัน', 'The score summarizes research evidence. Assess volatility and personal suitability separately.') }}
+      </p>
+    </section>
+  }
+
+  <div class="invest-cards">
+    @if (item.technical; as stats) {
+      <section class="invest-panel">
+        <h3>
+          {{ ui.t('แนวโน้มราคา (Technical)', 'Technical analysis') }}
+        </h3>
+        <dl class="invest-definition">
+          @for (metric of technical; track metric.id) {
+            <div>
+              <dt>{{ metric.name }}</dt>
+              <dd>{{ format(stats[metric.id], metric.type) }}</dd>
+            </div>
+          }
+        </dl>
+        <p class="muted">
+          {{ ui.t('SMA คือราคาปิดเฉลี่ยย้อนหลัง ส่วน RSI บอกแรงของการขึ้นลงในอดีต', 'SMA averages past closes. RSI summarizes recent gains and losses.') }}
+        </p>
+      </section>
+    }
+    @if (item.fund; as fund) {
+      <section class="invest-panel">
+        <h3>
+          {{ ui.t('เงื่อนไขกองทุน', 'Fund facts') }}
+        </h3>
+        <p>{{ ui.policy(fund) }}</p>
+        <dl class="invest-definition">
+          <div>
+            <dt>{{ ui.t('ความเสี่ยงกองทุน', 'Official fund risk') }}</dt>
+            <dd>{{ fund.risk }}/8</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('ขั้นต่ำครั้งแรก', 'First investment minimum') }}</dt>
+            <dd>{{ ui.money(fund.initialMinimum) }}</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('ค่าใช้จ่ายรวมต่อปี', 'Total annual expenses') }}</dt>
+            <dd>{{ ui.percent(fund.expenseRatio) }}</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('ขาดทุนสูงสุดตาม Factsheet', 'Factsheet maximum drawdown') }}</dt>
+            <dd>{{ ui.percent(fund.drawdown) }}</dd>
+          </div>
+          <div>
+            <dt>{{ ui.t('วันที่ Factsheet', 'Factsheet date') }}</dt>
+            <dd>{{ fund.factsAsOf }}</dd>
+          </div>
+        </dl>
+        <a class="invest-link" routerLink="/investing/funds">
+          {{ ui.t('คัดกรองตามงบและความเสี่ยงของฉัน', 'Screen against my budget and risk') }}
+        </a>
+      </section>
+    }
+    <section class="invest-panel">
+      <h3>
+        {{ ui.t('ความผันผวนและขาดทุนย้อนหลัง', 'Historical risk') }}
+      </h3>
+      <dl class="invest-definition">
+        <div>
+          <dt>{{ ui.t('ความผันผวนต่อปี', 'Annualized volatility') }}</dt>
+          <dd>{{ ui.percent(item.risk.annualVolatility) }}</dd>
+        </div>
+        <div>
+          <dt>{{ ui.t('VaR 95% ย้อนหลัง', 'Historical VaR 95%') }}</dt>
+          <dd>{{ ui.percent(item.risk.historicalVar95) }} · {{ item.fund ? ui.t('ต่อสัปดาห์', 'weekly') : ui.t('ต่อวัน', 'daily') }}</dd>
+        </div>
+        <div>
+          <dt>Sharpe (RF 0%)</dt>
+          <dd>{{ item.risk.sharpe ?? 'N/A' }}</dd>
+        </div>
+        <div>
+          <dt>{{ ui.t('ขาดทุนสูงสุดในช่วงที่มีข้อมูล', 'Observed maximum drawdown') }}</dt>
+          <dd>{{ ui.percent(item.risk.maxDrawdown) }}</dd>
+        </div>
+      </dl>
+      <p class="muted">
+        {{ ui.t('VaR อิงข้อมูลอดีต ความเสียหายจริงอาจมากกว่า การคำนวณใช้ผลตอบแทนต่อเนื่องอย่างน้อย 60 วันซื้อขายหรือ 40 สัปดาห์สำหรับกองทุน', 'Realized losses can exceed historical VaR. Estimates use at least 60 daily returns or 40 weekly fund returns.') }}
+      </p>
+    </section>
+  </div>
+
+  @if (item.asset.type === 'US_STOCK') {
+    <section class="invest-panel">
+      <h3>
+        {{ ui.t('งบการเงินและมูลค่าหุ้น (Fundamentals)', 'Fundamentals and valuation') }}
+      </h3>
+      @if (item.fundamentals; as statement) {
+        <p class="muted">
+          {{ ui.t('สิ้นปีบัญชี', 'Fiscal year end') }} {{ statement.periodEnd }} ·
+          {{ ui.t('ยื่นงบ', 'Filed') }} {{ statement.filedOn }} ·
+          {{ statement.origin === 'SEC_SNAPSHOT' ? 'SEC snapshot' : ui.t('นำเข้าเอง', 'Manual import') }}
+        </p>
+        @if (statement.stale) {
+          <p class="alert warning">
+            {{ ui.t('งบฉบับนี้เก่าเกินช่วงที่ใช้คำนวณคะแนน', 'This filing is too old to score.') }}
+          </p>
+        }
+        <dl class="invest-definition">
+          @for (metric of fundamentals; track metric.id) {
+            <div>
+              <dt>{{ metric.name }}</dt>
+              <dd>{{ format(statement.metrics[metric.id], metric.type) }}</dd>
+            </div>
+          }
+        </dl>
+        <div class="invest-actions">
+          @for (source of statement.sources; track source; let i = $index) {
+            <a class="invest-link" [href]="source" target="_blank" rel="noopener noreferrer">
+              {{ ui.t('เอกสารอ้างอิง', 'Filing source') }} {{ i + 1 }}
+            </a>
+          }
+        </div>
+      } @else {
+        <p>
+          {{ ui.t('ยังไม่มีงบประจำปีของหุ้นนี้', 'An annual filing is unavailable for this stock.') }}
+          <a class="invest-link" routerLink="/investing/settings">
+            {{ ui.t('นำเข้างบจาก SEC', 'Import an SEC filing') }}
+          </a>
+        </p>
+      }
+    </section>
+  }
+}
+
+<section class="invest-panel">
+  <div class="invest-heading">
+    <div>
+      <h3>
+        {{ ui.t('ภาพรวมตลาดสหรัฐฯ', 'US market context') }}
+      </h3>
+      <p class="muted">
+        {{ ui.t('ใช้ ETF ตัวแทนตลาดหุ้นใหญ่ เทคโนโลยี และกลุ่มผู้บริโภคตามวัฏจักร', 'Compare large-cap, technology and consumer discretionary ETF proxies.') }}
+      </p>
+    </div>
+    <button type="button" [disabled]="marketLoading()" (click)="loadMarket()">
+      {{ ui.t('โหลดภาพรวมตลาด', 'Load market context') }}
+    </button>
+  </div>
+  @if (marketLoading()) {
+    <p role="status">
+      {{ ui.t('กำลังโหลด…', 'Loading…') }}
+    </p>
+  }
+  @if (marketError()) {
+    <p class="text-error" role="alert">
+      {{ marketError() }}
+    </p>
+  }
+  @if (market(); as rows) {
+    <div class="invest-scroll" tabindex="0" role="region" [attr.aria-label]="ui.t('ตัวแทนตลาด', 'Market proxies')">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ ui.t('ตัวแทน', 'Proxy') }}</th>
+            <th scope="col">{{ ui.t('ผลตอบแทน 20 วันซื้อขาย', '20-session return') }}</th>
+            <th scope="col">{{ ui.t('ความผันผวนต่อปี', 'Annualized volatility') }}</th>
+            <th scope="col">{{ ui.t('วันที่และแหล่งข้อมูล', 'Date and source') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows; track row.code) {
+            <tr>
+              <th scope="row">{{ row.code }} · {{ marketName(row.code) }}</th>
+              <td>{{ ui.percent(row.return20) }}</td>
+              <td>{{ ui.percent(row.annualVolatility) }}</td>
+              <td>
+                {{ row.source.asOf ?? 'N/A' }} · {{ priceStatus(row.source) }}
+                @if (row.source.sources[0]; as link) {
+                  · <a class="invest-link" [href]="link" target="_blank" rel="noopener noreferrer">{{ source(row.source) }}</a>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

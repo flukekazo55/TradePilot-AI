@@ -11,7 +11,7 @@ class HealthController {
   @ApiOperation({ summary: 'Readiness including database connectivity and applied schema' })
   async readiness(): Promise<{ status: string; database: string }> {
     try {
-      await this.db.pool.query('SELECT id FROM symbols LIMIT 1');
+      await this.db.pool.query('SELECT 1 FROM symbols, investment_prices, investment_stock_filings LIMIT 1');
       return { status: 'ok', database: 'ready' };
     } catch { throw new ApiException(503, 'DATABASE_UNAVAILABLE', 'Database is unavailable or migrations have not been applied.'); }
   }

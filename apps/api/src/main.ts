@@ -10,6 +10,6 @@ async function main(): Promise<void> {
   configureApp(app);
   app.enableShutdownHooks();
   await app.listen(config.port, '127.0.0.1');
-  console.log(`TradePilot API: http://127.0.0.1:${config.port}/api/docs (fixture data)`);
+  console.log(`TradePilot API: http://127.0.0.1:${config.port}/api/docs`);
 }
 void main().catch(error => { console.error(error instanceof Error ? error.message : 'Startup failed'); process.exitCode = 1; });

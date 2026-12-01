@@ -1,0 +1,350 @@
+<div class="invest-heading">
+  <div>
+    <h2>
+      {{ compare ? ui.t('เปรียบเทียบกองทุน', 'Fund comparison') : ui.t('ค้นหากองทุนไทย', 'Thai mutual funds') }}
+    </h2>
+    <p class="muted">
+      {{ ui.t('ข้อมูลแยกตามชนิดหน่วยลงทุน ใช้ราคา NAV ตามวันที่ประกาศ', 'Data is specific to each share class. NAV is dated and published periodically.') }}
+    </p>
+  </div>
+  <a class="button" [routerLink]="compare ? '/investing/funds' : '/investing/compare'">
+    {{ compare ? ui.t('กลับไปค้นหา', 'Explore funds') : ui.t('เปรียบเทียบ', 'Compare') + ' (' + api.comparison().length + '/3)' }}
+  </a>
+</div>
+
+@if (error()) {
+  <div class="alert error" role="alert">
+    <p>
+      {{ error() }}
+    </p>
+    <button type="button" (click)="screen()">
+      {{ ui.t('ลองอีกครั้ง', 'Retry') }}
+    </button>
+  </div>
+}
+
+@if (!compare) {
+  <form class="invest-panel" (ngSubmit)="screen()">
+    <div class="invest-heading">
+      <h3>
+        {{ ui.t('คัดกรองตามงบ', 'Budget screener') }}
+      </h3>
+      @if (api.profile()) {
+        <button type="button" (click)="applyProfile()" [disabled]="loading()">
+          {{ ui.t('ใช้ผลประเมินของฉัน', 'Use my assessment') }}
+        </button>
+      } @else {
+        <a routerLink="/investing/risk" class="invest-link">
+          {{ ui.t('ทำแบบประเมิน', 'Assess my risk') }}
+        </a>
+      }
+    </div>
+    <div class="invest-fields">
+      <label>
+        {{ ui.t('งบเริ่มต้น (บาท)', 'Initial budget (THB)') }}
+        <input name="initial" inputmode="decimal" maxlength="21" [(ngModel)]="filters.initial" required>
+      </label>
+      <label>
+        {{ ui.t('งบต่อเดือน (บาท)', 'Monthly budget (THB)') }}
+        <input name="monthly" inputmode="decimal" maxlength="21" [(ngModel)]="filters.monthly" required>
+      </label>
+      <label>
+        {{ ui.t('ความเสี่ยงกองทุนสูงสุด (1–8)', 'Maximum fund risk (1–8)') }}
+        <input name="maxRisk" type="number" min="1" max="8" [(ngModel)]="filters.maxRisk" required>
+      </label>
+      <label>
+        {{ ui.t('ระยะลงทุน (ปี)', 'Investment horizon (years)') }}
+        <input name="horizon" type="number" min="1" max="50" [(ngModel)]="filters.horizon" required>
+      </label>
+      <label>
+        {{ ui.t('รอเงินขายคืนได้ (วันทำการ)', 'Maximum wait to receive proceeds (business days)') }}
+        <input name="liquidity" type="number" min="0" max="30" [(ngModel)]="filters.liquidity" required>
+      </label>
+      <label>
+        {{ ui.t('เป้าหมาย', 'Objective') }}
+        <select name="objective" [(ngModel)]="filters.objective">
+          <option value="PRESERVE">
+            {{ ui.t('รักษาเงินต้น', 'Preserve capital') }}
+          </option>
+          <option value="INCOME">
+            {{ ui.t('มีรายได้จากการลงทุน', 'Investment income') }}
+          </option>
+          <option value="GROWTH">
+            {{ ui.t('เติบโตระยะยาว', 'Long-term growth') }}
+          </option>
+        </select>
+      </label>
+      <label>
+        {{ ui.t('ช่องทางลงทุน', 'Investment platform') }}
+        <select name="platform" [(ngModel)]="filters.platform">
+          @for (platform of platformOptions; track platform) {
+            <option [value]="platform">
+              {{ ui.platform(platform) }}
+            </option>
+          }
+        </select>
+      </label>
+    </div>
+    <button class="primary" type="submit" [disabled]="loading()">
+      {{ ui.t('คัดกรอง', 'Apply screen') }}
+    </button>
+  </form>
+
+  <div class="invest-fields invest-list-filters">
+    <label>
+      {{ ui.t('ค้นหาชื่อหรือรหัส', 'Search name or code') }}
+      <input type="search" [(ngModel)]="query" maxlength="100">
+    </label>
+    <label>
+      {{ ui.t('ประเภทกองทุน', 'Category') }}
+      <select [(ngModel)]="category">
+        <option value="">
+          {{ ui.t('ทั้งหมด', 'All') }}
+        </option>
+        @for (option of categories; track option) {
+          <option [value]="option">
+            {{ ui.category(option) }}
+          </option>
+        }
+      </select>
+    </label>
+    <label>
+      {{ ui.t('เรียงตาม', 'Sort by') }}
+      <select [(ngModel)]="sort">
+        <option value="risk">
+          {{ ui.t('ผลคัดกรองและความเสี่ยง', 'Eligibility and risk') }}
+        </option>
+        <option value="fee">
+          {{ ui.t('ค่าใช้จ่ายรวม', 'Expense ratio') }}
+        </option>
+        <option value="code">
+          {{ ui.t('รหัสกองทุน', 'Fund code') }}
+        </option>
+      </select>
+    </label>
+    <label class="invest-checkbox">
+      <input type="checkbox" [(ngModel)]="eligibleOnly">
+      {{ ui.t('เฉพาะที่ผ่านเงื่อนไข', 'Eligible only') }}
+    </label>
+    @if (api.unlocked()) {
+      <label class="invest-checkbox">
+        <input type="checkbox" [(ngModel)]="watchedOnly">
+        {{ ui.t('เฉพาะที่ติดตาม', 'Watched only') }}
+      </label>
+    }
+  </div>
+}
+
+@if (loading()) {
+  <p class="invest-skeleton" role="status">
+    {{ ui.t('กำลังโหลดข้อมูลกองทุน…', 'Loading fund data…') }}
+  </p>
+} @else if (data()) {
+  @if (compare) {
+    <section class="invest-panel">
+      <h3>
+        {{ ui.t('เลือกได้สูงสุด 3 ชนิดหน่วยลงทุน', 'Choose up to 3 share classes') }}
+      </h3>
+      <div class="invest-actions">
+        @for (row of data(); track row.fund.code) {
+          <label class="invest-checkbox">
+            <input type="checkbox" [checked]="api.comparison().includes(row.fund.code)"
+              [disabled]="api.comparison().length === 3 && !api.comparison().includes(row.fund.code)"
+              (change)="toggleCompare(row.fund.code)">
+            {{ row.fund.code }}
+          </label>
+        }
+      </div>
+      @if (selected().length < 2) {
+        <p>
+          {{ ui.t('เลือกอย่างน้อย 2 กองทุนเพื่อเทียบข้อมูล', 'Select at least 2 funds to compare.') }}
+        </p>
+      }
+      @if (sharedExposure.length) {
+        <p class="alert warning">
+          {{ ui.t('พบการลงทุนที่อาจซ้ำกัน', 'Shared exposures') }} {{ sharedExposure.join(', ') }}
+        </p>
+      }
+      @if (selected().length >= 2) {
+        <div class="invest-scroll invest-comparison" tabindex="0" role="region" [attr.aria-label]="ui.t('ตารางเปรียบเทียบ', 'Fund comparison table')">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">
+                  {{ ui.t('รายการ', 'Metric') }}
+                </th>
+                @for (fund of selected(); track fund.code) {
+                  <th scope="col">
+                    {{ fund.code }}
+                  </th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (label of metricNames; track label; let i = $index) {
+                <tr>
+                  <th scope="row">
+                    {{ label }}
+                  </th>
+                  @for (fund of selected(); track fund.code) {
+                    <td>
+                      {{ metrics(fund)[i] }}
+                    </td>
+                  }
+                </tr>
+              }
+              <tr>
+                <th scope="row">
+                  {{ ui.t('เอกสารอ้างอิง', 'Source documents') }}
+                </th>
+                @for (fund of selected(); track fund.code) {
+                  <td>
+                    <a class="invest-link" [href]="fund.factsheetUrl" target="_blank" rel="noopener noreferrer">Factsheet</a>
+                  </td>
+                }
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  } @else {
+    <p class="muted" aria-live="polite">
+      {{ visible.length }} {{ ui.t('ชนิดหน่วยลงทุน', 'share classes') }}
+    </p>
+    <div class="invest-cards">
+      @for (row of visible; track row.fund.code) {
+        <article class="invest-panel">
+          <div class="invest-heading">
+            <p class="muted">
+              {{ ui.category(row.fund.category) }}
+            </p>
+            <span class="chip" [class.warning]="!row.eligible">
+              {{ row.eligible ? ui.t('ผ่านเงื่อนไข', 'Matches filters') : ui.t('นอกเงื่อนไข', 'Outside filters') }}
+            </span>
+          </div>
+          <h3>
+            {{ row.fund.code }}
+          </h3>
+          <p class="muted">
+            {{ ui.fundName(row.fund) }}
+          </p>
+          <p>
+            {{ ui.policy(row.fund) }}
+          </p>
+          <dl class="invest-metrics">
+            <div>
+              <dt>{{ ui.t('ความเสี่ยงกองทุน', 'Fund risk') }}</dt>
+              <dd>{{ row.fund.risk }}/8</dd>
+            </div>
+            <div>
+              <dt>{{ ui.t('ขั้นต่ำครั้งแรก', 'Initial minimum') }}</dt>
+              <dd>{{ ui.money(row.fund.initialMinimum) }}</dd>
+            </div>
+            <div>
+              <dt>{{ ui.t('ค่าใช้จ่าย / ปี', 'Expenses / year') }}</dt>
+              <dd>{{ ui.percent(row.fund.expenseRatio) }}</dd>
+            </div>
+          </dl>
+          <p>
+            <strong>NAV {{ ui.money(row.fund.nav?.price, 'THB', 8) }}</strong>
+            <span class="muted"> · {{ row.fund.nav?.date ?? 'N/A' }} · {{ ui.freshness(row.fund.navStatus) }}</span>
+          </p>
+          <ul class="invest-reasons">
+            @for (code of row.reasons; track code) {
+              <li>
+                {{ ui.reason(code) }}
+              </li>
+            }
+          </ul>
+          <div class="invest-actions">
+            <a class="button" routerLink="/investing/research" [queryParams]="{ asset: row.fund.code }">
+              {{ ui.t('วิเคราะห์', 'Research') }}
+            </a>
+            <button type="button" [attr.aria-expanded]="detailCode() === row.fund.code" [disabled]="detailLoading()" (click)="showDetails(row.fund.code)">
+              {{ ui.t('รายละเอียดและความเสี่ยง', 'Details and risks') }}
+            </button>
+            <button type="button" [attr.aria-pressed]="api.comparison().includes(row.fund.code)"
+              [disabled]="api.comparison().length === 3 && !api.comparison().includes(row.fund.code)" (click)="toggleCompare(row.fund.code)">
+              {{ ui.t('เทียบ', 'Compare') }}
+            </button>
+            @if (api.unlocked()) {
+              <button type="button" [disabled]="pendingWatch()" (click)="watch(row.fund.code)">
+                {{ api.watched().includes(row.fund.code) ? ui.t('เลิกติดตาม', 'Unwatch') : ui.t('ติดตาม', 'Watch') }}
+              </button>
+            } @else {
+              <a routerLink="/investing/settings" class="invest-link">
+                {{ ui.t('ปลดล็อกเพื่อติดตาม', 'Unlock to watch') }}
+              </a>
+            }
+          </div>
+          @if (detailCode() === row.fund.code) {
+            <div class="invest-details">
+              <ul>
+                @for (code of row.tradeoffs; track code) {
+                  <li>
+                    {{ ui.reason(code) }}
+                  </li>
+                }
+              </ul>
+              @if (detailsError()) {
+                <p class="text-error" role="alert">
+                  {{ detailsError() }}
+                </p>
+              }
+              @if (detailLoading()) {
+                <p role="status">
+                  {{ ui.t('กำลังโหลด NAV…', 'Loading NAV…') }}
+                </p>
+              }
+              @if (details(); as fund) {
+                <dl class="invest-definition">
+                  @for (label of metricNames; track label; let i = $index) {
+                    <div>
+                      <dt>{{ label }}</dt>
+                      <dd>{{ metrics(fund)[i] }}</dd>
+                    </div>
+                  }
+                </dl>
+                <p class="muted">
+                  {{ ui.t('ผลตอบแทนตั้งแต่ 1 ปีแสดงต่อปี', 'Returns of one year and longer are annualized.') }}
+                </p>
+                <div class="invest-actions">
+                  <a class="invest-link" [href]="fund.factsheetUrl" rel="noopener noreferrer" target="_blank">Factsheet</a>
+                  <a class="invest-link" [href]="fund.sourceUrl" rel="noopener noreferrer" target="_blank">SCBAM</a>
+                </div>
+                <details>
+                  <summary>
+                    {{ ui.t('ประวัติ NAV', 'NAV history') }} ({{ fund.history.length }})
+                  </summary>
+                  @for (point of fund.history; track point.date) {
+                    <p>
+                      {{ point.date }} · {{ ui.money(point.price, 'THB', 8) }} ·
+                      <a class="invest-link" [href]="point.sourceUrl" rel="noopener noreferrer" target="_blank">
+                        {{ point.origin === 'SCBAM_SNAPSHOT' ? 'SCBAM' : ui.t('นำเข้าเอง · แหล่งข้อมูล', 'Manual import · source') }}
+                      </a>
+                      <span class="muted"> · {{ ui.t('อัปเดต', 'Updated') }} {{ ui.timestamp(point.updatedAt) }}</span>
+                    </p>
+                  } @empty {
+                    <p>N/A</p>
+                  }
+                </details>
+              }
+            </div>
+          }
+        </article>
+      } @empty {
+        <p class="empty">
+          {{ ui.t('ไม่พบกองทุนตามเงื่อนไขที่เลือก', 'No funds match the selected filters.') }}
+        </p>
+      }
+    </div>
+  }
+}
+
+<p class="page-footnote">
+  {{ ui.t('ผลคัดกรองช่วยรวบรวมข้อมูลสำหรับศึกษา การซื้อและขายทำด้วยตัวเองในช่องทางของกองทุน', 'Screening is for research. Place any purchases or redemptions yourself through the fund’s platform.') }}
+  <a class="invest-link" [href]="guide" target="_blank" rel="noopener noreferrer">
+    {{ ui.t('วิธีซื้อผ่าน SCB EASY', 'How to buy through SCB EASY') }}
+  </a>
+</p>

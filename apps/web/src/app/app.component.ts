@@ -19,6 +19,9 @@ import { filter } from 'rxjs';
           <a routerLink="/home" routerLinkActive="active" ariaCurrentWhenActive="page">
             หน้าแรก
           </a>
+          <a routerLink="/investing" routerLinkActive="active" ariaCurrentWhenActive="page">
+            การลงทุน
+          </a>
           <a routerLink="/learn" routerLinkActive="active" ariaCurrentWhenActive="page">
             เรียนรู้
           </a>
@@ -26,8 +29,9 @@ import { filter } from 'rxjs';
             Watchlist
           </a>
         </nav>
-        <span class="chip fixture" title="Fixture data — ข้อมูลและราคาจำลองสำหรับฝึกเท่านั้น">
-          โหมดฝึก
+        <span class="chip fixture"
+          [title]="investing ? 'พื้นที่ลงทุนส่วนบุคคล' : 'Fixture data — ข้อมูลและราคาจำลองสำหรับฝึกเท่านั้น'">
+          {{ investing ? 'ลงทุนส่วนตัว' : 'โหมดฝึก' }}
         </span>
       </div>
     </header>
@@ -39,7 +43,7 @@ import { filter } from 'rxjs';
         Personal workspace
       </span>
       <span>
-        Synthetic prices · Stored on your device
+        Practice charts use synthetic prices
       </span>
     </footer>
   `,
@@ -47,8 +51,11 @@ import { filter } from 'rxjs';
 export class AppComponent {
   @ViewChild('mainContent') private mainContent?: ElementRef<HTMLElement>;
 
+  protected investing = false;
+
   constructor() {
-    inject(Router).events.pipe(filter(event => event instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => {
+    inject(Router).events.pipe(filter(event => event instanceof NavigationEnd), takeUntilDestroyed()).subscribe(event => {
+      this.investing = /^\/investing(?:[/?#]|$)/.test(event.urlAfterRedirects);
       requestAnimationFrame(() => this.mainContent?.nativeElement.focus({ preventScroll: true }));
     });
   }

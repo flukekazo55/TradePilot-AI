@@ -1,6 +1,6 @@
 # TradePilot AI — Personal Edition
 
-Local research workspace for NASDAQ/NYSE daily market data, with a Thai beginner lesson and a saved virtual-money exercise. Phase 1 implements **Watchlist → Sync → Daily candlestick/volume chart** with a real NestJS API and PostgreSQL persistence. Prices are deterministic **synthetic fixture data**. There is no live provider, live market assessment, brokerage connection or automatic trading.
+Local research workspace for US stocks and Thai mutual funds, with a Thai beginner lesson, an investment screener, a DCA planner and a manual THB/USD portfolio ledger. Daily candlestick charts and practice use **synthetic fixture data**. Stock detail can show live Alpaca trades in a separate price panel when enabled.
 
 ## Requirements
 
@@ -41,7 +41,28 @@ The database persists in the `tradepilot-ai_postgres_data` Docker volume. To sto
 docker compose --env-file .env -f deploy/docker-compose.yml stop
 ```
 
-This is a single-user local application: API and web bind to loopback, CORS is not enabled, and the API rejects non-local hosts and browser origins. Do not expose these development servers through a public tunnel. Market-data credentials belong only in API environment variables when a separately reviewed live adapter is added.
+The development servers bind to loopback for single-user access. HTTP requests and WebSocket upgrades enforce local host and browser origin checks. Keep provider credentials in the ignored `.env` file or the API process environment.
+
+## Personal investing
+
+Open [การลงทุน / Personal investing](http://127.0.0.1:4200/investing) to explore seven documented SCBAM share classes, compare funds, screen an initial and monthly THB 500 budget, and simulate DCA. Fund NAV carries its observation date and source. The dashboard, saved risk assessment, fund watchlist, manual transaction ledger and price import use a local workspace key.
+
+For an existing checkout, run `node deploy/init-env.mjs --investment-access` and `corepack pnpm db:migrate`. Restart the API, open the ignored `.env` file locally and use its `INVESTMENT_ACCESS_KEY` to unlock personal screens. A fresh `db:init` creates the key automatically.
+
+Open **Research** for sourced daily-close indicators and company filings, weekly fund risk, and a comparison of US market proxies. Use **Portfolio → Simulate rebalancing** to compare target allocations and estimated costs. Existing installs need the additive `005_research_filings.sql` migration. See [research sources, calculations and limitations](docs/personal-investing.md#investment-research).
+
+Record transactions after completing them in SCB EASY or your broker. Use Settings to add NAV, stock prices or USD/THB rates with their original dates and sources. See [architecture, data sources, calculations and API reference](docs/personal-investing.md).
+
+## Live stock prices
+
+Fill `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` in `.env`, set `ALPACA_DATA_FEED=iex`, and restart both API and web (`corepack pnpm dev`). Choose **ดูราคาหุ้น** on Home or open a company from Watchlist. The live panel shows the most recent trade received since connecting, the provider and feed, and the trade's timestamp in Thailand time. The trade price can differ from the price available to buy or sell at that moment.
+
+- **IEX** is available on Alpaca Basic and reports activity on one exchange. It can display fewer trades and a different last price than a consolidated feed.
+- **SIP** aggregates US exchange data. Set `ALPACA_DATA_FEED=sip` if your Alpaca account has the required entitlement.
+
+Coverage and access are described in [Alpaca's Market Data FAQ](https://docs.alpaca.markets/us/docs/market-data-faq). Prices arrive as new trades occur. A quiet session may leave the panel waiting, and older prices are labelled by their last trade time. A lost connection is labelled immediately. The stream retries transient failures and stops retrying provider authentication or entitlement errors until the panel is reopened.
+
+The browser opens the same-origin `/api/live-prices?symbol=AAPL` WebSocket through the dev proxy. One API-side connection to the selected [Alpaca stock stream](https://docs.alpaca.markets/us/docs/real-time-stock-pricing-data) serves active symbol-detail viewers. The API validates supported symbols, coalesces high-volume bursts, and closes upstream when the last viewer leaves. Credentials stay on the API server. Daily fixtures and virtual practice are separate from the live panel.
 
 ## Checks
 
@@ -63,7 +84,7 @@ docker compose --env-file .env -f deploy/docker-compose.yml config --quiet
 
 `TEST_DATABASE_URL` must point to a separate database ending in `_test`. Compose initializes `tradepilot_test` alongside the app DB on the **first** startup of a fresh volume. Tests create and remove only their own uniquely named schemas. Integration tests refuse to use the app database. Browser tests use API port `3100`, web port `4200`, and a fixed fixture clock of `2026-11-19T22:00:00Z`; stop a development web server before running them. Run `corepack pnpm build` first because browser tests start the compiled API.
 
-If the development web server is already using `127.0.0.1:4200`, keep it running and use `E2E_WEB_IPV6=1 corepack pnpm test:e2e` to bind only the test web server to `[::1]:4200`. Both servers still use loopback and tests retain their isolated database. Existing checkouts must run `corepack pnpm db:migrate` for the added practice tables and automotive symbols. The idempotent seed now contains 15 companies; neither migration nor seed deletes saved research.
+If the development web server is already using `127.0.0.1:4200`, keep it running and use `E2E_WEB_IPV6=1 corepack pnpm test:e2e` to bind only the test web server to `[::1]:4200`. Both servers still use loopback and tests retain their isolated database. Existing checkouts must run `corepack pnpm db:migrate` to add the investment tables. The idempotent seed now contains 15 companies; neither migration nor seed deletes saved research.
 
 If an existing volume predates the test database, create that database once without recreating the volume:
 
@@ -84,6 +105,9 @@ On macOS sandbox environments where Angular's native persistent cache aborts wit
 | `schema_migrations` | Ordered SQL migrations and SHA-256 checksums |
 | `learning_practice_accounts` | One local fictional lesson, virtual cash, one-share position, realized P&L and revision |
 | `learning_practice_trades` | Lesson-only buy/sell history; reset removes only these practice records |
+| `investment_fund_watchlist`, `investor_profile` | Personal watchlist and scored questionnaire inputs |
+| `investment_prices` | Dated NAV, stock prices and exchange-rate observations with source URLs |
+| `investment_transactions`, `investment_audit` | Decimal THB/USD transaction ledger, deduplication and write events |
 
 Series identity is `(symbol, timeframe, session, provider, feed, adjustment)`. Queries use a single configured series (`fixture / synthetic / unadjusted / 1d`). API prices and volume are strings; chart coordinates alone convert them to numbers. `barTime` is the exchange session close in UTC. `dataTimestamp` is the last bar's market timestamp; ingestion and sync-attempt timestamps are tracked separately.
 
@@ -111,7 +135,7 @@ Reset to `none`, restart the API, and click **Retry sync** to recover. `FIXTURE_
 
 ```text
 apps/web/                  Angular 18 standalone components and lazy routes
-apps/api/src/modules/      NestJS health, symbols, watchlist, market-data modules
+apps/api/src/modules/      NestJS stock research, learning and personal investing modules
 apps/api/migrations/       Versioned PostgreSQL SQL
 apps/api/test/             Unit and isolated PostgreSQL tests
 packages/shared-types/     Shared API contracts; no frontend strategy calculations
@@ -120,4 +144,4 @@ e2e/                       Playwright desktop/mobile flows
 docs/                      Spec copy, calendar sources, validation record
 ```
 
-The supplied root `tradepilot-ai-implementation-spec.md` is retained unchanged, with a copy in `docs/`. The referenced personal blueprint was not supplied. The separately requested beginner exercise is a scripted lesson, not a strategy engine, backtest, real-symbol paper broker or production journal. Full Phases 2–4 and a live market-data adapter remain outside this implementation. A live adapter must verify provider plans, price/feed rights, adjustment policy, limits, and calendar maintenance before being enabled.
+The original `tradepilot-ai-implementation-spec.md` describes the stock workspace. The personal-investing MVP covers the new Phase 1 and Phase 2 requirements. Its [implementation notes](docs/personal-investing.md) describe the available fund data, calculations, migration, and remaining work on provider automation and AI.

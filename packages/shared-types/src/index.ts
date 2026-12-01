@@ -28,6 +28,12 @@ export interface FeaturedSymbol extends SymbolInfo {
 
 export interface DateRange { from: string; to: string }
 
+export type LivePriceFeed = 'iex' | 'sip';
+export type LivePriceStatus = 'DISABLED' | 'CONNECTING' | 'WAITING' | 'RECONNECTING' | 'UNAVAILABLE' | 'UNSUPPORTED';
+export type LivePriceMessage =
+  | { type: 'status'; feed: LivePriceFeed; status: LivePriceStatus; clearPrice?: true }
+  | { type: 'trade'; feed: LivePriceFeed; symbol: string; price: string; marketTime: string };
+
 export interface SeriesInfo {
   timeframe: '1d';
   provider: string;
@@ -136,3 +142,5 @@ export interface PracticeResponse {
   allowedActions: PracticeAction[];
   liveMarketAssessment: 'UNAVAILABLE';
 }
+
+export * from './investments';

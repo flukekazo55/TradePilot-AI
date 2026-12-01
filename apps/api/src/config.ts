@@ -1,6 +1,7 @@
 import { config as loadEnv } from 'dotenv';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import type { LivePriceFeed } from '@tradepilot/shared-types';
 
 let workspaceRoot = __dirname;
 while (!existsSync(resolve(workspaceRoot, 'pnpm-workspace.yaml'))) {
@@ -10,12 +11,21 @@ while (!existsSync(resolve(workspaceRoot, 'pnpm-workspace.yaml'))) {
 }
 loadEnv({ path: resolve(workspaceRoot, '.env') });
 
+const livePriceFeed = process.env.ALPACA_DATA_FEED || 'iex';
+if (livePriceFeed !== 'iex' && livePriceFeed !== 'sip') throw new Error('ALPACA_DATA_FEED must be iex or sip');
+
 export const config = {
   databaseUrl: process.env.DATABASE_URL,
+  investmentAccessKey: process.env.INVESTMENT_ACCESS_KEY || undefined,
   port: Number(process.env.API_PORT || 3000),
   provider: process.env.MARKET_DATA_PROVIDER || 'fixture',
   fixtureMode: process.env.FIXTURE_MODE || 'none',
   fixtureNow: process.env.FIXTURE_NOW || undefined,
+  livePrices: {
+    feed: livePriceFeed as LivePriceFeed,
+    key: process.env.ALPACA_API_KEY_ID,
+    secret: process.env.ALPACA_API_SECRET_KEY,
+  },
 };
 
 if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) {
@@ -27,4 +37,8 @@ if (!['none', 'unavailable', 'rate-limited', 'invalid', 'gaps'].includes(config.
 }
 if (config.fixtureNow && !Number.isFinite(Date.parse(config.fixtureNow))) {
   throw new Error('FIXTURE_NOW must be an ISO timestamp');
+}
+
+if (config.investmentAccessKey && !/^[a-f0-9]{64}$/.test(config.investmentAccessKey)) {
+  throw new Error('INVESTMENT_ACCESS_KEY must be a 64-character lowercase hex key');
 }

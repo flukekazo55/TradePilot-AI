@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
 import { config as appConfig } from './apps/api/src/config';
 
@@ -7,6 +8,8 @@ if (new URL(testUrl).pathname === new URL(appConfig.databaseUrl || testUrl).path
 const schema = `e2e_${process.pid}_${Date.now()}`;
 const isolatedUrl = new URL(testUrl);
 isolatedUrl.searchParams.set('options', `-c search_path=${schema}`);
+const investmentKey = process.env.E2E_INVESTMENT_ACCESS_KEY || randomBytes(32).toString('hex');
+process.env.E2E_INVESTMENT_ACCESS_KEY = investmentKey;
 process.env.E2E_SCHEMA = schema;
 process.env.E2E_DATABASE_URL = isolatedUrl.toString();
 const webHost = process.env.E2E_WEB_IPV6 === '1' ? '::1' : '127.0.0.1';
@@ -28,7 +31,7 @@ export default defineConfig({
     {
       command: 'corepack pnpm --filter @tradepilot/api start',
       url: 'http://127.0.0.1:3100/api/docs-json',
-      env: { DATABASE_URL: isolatedUrl.toString(), API_PORT: '3100', FIXTURE_NOW: '2026-11-19T22:00:00Z', FIXTURE_MODE: 'none' },
+      env: { DATABASE_URL: isolatedUrl.toString(), INVESTMENT_ACCESS_KEY: investmentKey, API_PORT: '3100', FIXTURE_NOW: '2026-11-19T22:00:00Z', FIXTURE_MODE: 'none', ALPACA_DATA_FEED: 'iex', ALPACA_API_KEY_ID: '', ALPACA_API_SECRET_KEY: '' },
       timeout: 30000,
       reuseExistingServer: false,
     },

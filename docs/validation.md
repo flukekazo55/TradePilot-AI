@@ -30,4 +30,26 @@ The requested 3D refresh was checked with `corepack pnpm lint`, `CI=true corepac
 
 The initial sandbox Angular build aborted with persistent caching enabled. Disabling that cache with `CI=true` passed while retaining the same source, type checks, optimization and budgets. PostgreSQL/Docker and browser checks required local process/network access outside the restricted shell sandbox.
 
-Live feeds, live market assessment, provider entitlements, brokerage behavior, public hosting, Safari/Firefox, and full Phases 2–4 were not implemented or validated. The scripted beginner exercise does not validate a trading strategy or readiness for real money. Calendar coverage is explicitly 2025–2028 and requires maintenance for future notices. The referenced personal blueprint was unavailable; the base implementation follows the supplied spec, with the separately requested UX and learning extensions.
+Live market assessment, brokerage behavior, public hosting, Safari/Firefox, and full Phases 2–4 are outside this validation. Calendar coverage is explicitly 2025–2028 and requires maintenance for future notices. The base implementation follows the supplied spec with the separately requested extensions.
+
+On **2026-11-21**, the live trade panel was verified with a local Alpaca protocol simulator and the real browser-to-API WebSocket proxy. `corepack pnpm test` passed 19 tests, including local-origin rejection, invalid and out-of-order trades, cancellation, shared feed subscriptions and reconnect. The 15 PostgreSQL/HTTP tests and 40 desktop/mobile browser tests passed, along with lint, build and a redacted Gitleaks scan of current source files. The real Alpaca IEX endpoint completed a TLS WebSocket handshake without credentials. Authenticated market events and account entitlements require the user's Alpaca keys to verify.
+
+## Personal investing MVP
+
+Validated locally on 2026-12-01 with the existing Angular, NestJS, PostgreSQL and Playwright setup.
+
+| Command | Result |
+| --- | --- |
+| `corepack pnpm db:up`, `corepack pnpm db:migrate` | Local database healthy and additive migration 004 applied |
+| `corepack pnpm lint`, `CI=true corepack pnpm build` | Passed, including strict TypeScript and Angular templates |
+| `corepack pnpm test` | 24 passed, covering negative DCA returns, risk completeness, NAV freshness, minimums, FX valuation and precision |
+| `corepack pnpm test:integration` | 16 passed, including authorization, decimal writes, audit, atomic CSV rollback and import deduplication |
+| `E2E_WEB_IPV6=1 corepack pnpm test:e2e` | 46 passed across desktop and mobile Chromium, including the existing stock, learning and live-trade flows |
+| `docker compose --env-file .env -f deploy/docker-compose.yml config --quiet` | Passed |
+| `git diff --check`, redacted Gitleaks scan of current source | Passed |
+
+Browser flows verify the THB 500 screen, share-class differences, checked links, comparison overflow, assessment, manual SCB EASY entry, session revocation and a negative DCA scenario. Real purchases and automatic provider synchronization are outside these tests. The new local API and PostgreSQL returned ready, with seven SCBAM share classes and dated NAV snapshots. IPv4 port 4200 was occupied, so the web UI was served on the IPv6 loopback at `http://[::1]:4200/investing`.
+
+## Financial Analysis Agent workflow
+
+Validated on 2026-12-01. Lint, build and the migration passed. There were 29 unit tests, 17 PostgreSQL/HTTP tests and 48 Chromium browser tests across desktop and mobile. These include source gaps, stale and look-ahead scoring, filing import guards, decimal allocation costs and confirming the ledger is unchanged by a rebalance simulation. A local Postman simulation exercised the Alpaca adapter against HTTP 200 and 429 responses. The actual local API and research page passed a smoke check at 320px and 1280px. The local Alpaca configuration is disabled, so authenticated market data was not verified. Gitleaks found no secrets in the current source snapshot. See [research methods and sources](personal-investing.md#investment-research).

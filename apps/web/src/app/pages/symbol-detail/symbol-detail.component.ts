@@ -9,10 +9,11 @@ import { ApiService, errorMessage } from '../../services/api.service';
 import { FreshnessComponent } from '../../shared/freshness.component';
 import { CandleChartComponent } from '../../shared/candle-chart.component';
 import { SessionDatePipe } from '../../shared/session-date.pipe';
+import { LivePriceComponent } from '../../shared/live-price.component';
 
 @Component({
   selector: 'app-symbol-detail', standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, FreshnessComponent, CandleChartComponent, SessionDatePipe],
+  imports: [CommonModule, FormsModule, RouterLink, FreshnessComponent, CandleChartComponent, SessionDatePipe, LivePriceComponent],
   templateUrl: './symbol-detail.component.html',
 })
 export class SymbolDetailComponent implements OnInit {

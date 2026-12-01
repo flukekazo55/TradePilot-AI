@@ -32,6 +32,12 @@
     {{ syncing ? 'Syncing…' : 'Sync latest' }}
   </button>
 </div>
+@if (symbol) {
+  <app-live-price [symbol]="symbol" />
+  <a class="button" routerLink="/investing/research" [queryParams]="{ asset: symbol }">
+    วิเคราะห์แนวโน้มและงบการเงิน
+  </a>
+}
 <p class="session-note">
   กราฟนี้ใช้ราคาจำลอง (Fixture data) เพื่อฝึกอ่านกราฟ ไม่ใช่ราคาตลาดจริงหรือคำแนะนำให้ซื้อ
 </p>
@@ -88,7 +94,7 @@
     <div class="chart-heading">
       <div class="price-overview">
         <h2 id="chart-heading" class="section-label">
-          Daily price &amp; volume
+          Daily price &amp; volume · Simulation
         </h2>
         @if (lastBar; as latest) {
           <p class="closing-price">
